@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Horarios del área</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<style>
+:root{color-scheme:light}*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,sans-serif;background:#f5f6f8;color:#1c2330;font-size:13px;padding:16px}
+h1{font-size:20px}h2{font-size:15px;margin-bottom:8px}
+.top,.bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+button,select,input{font:inherit;color:inherit;padding:8px 12px;border-radius:8px;border:1px solid #d0d5dd;background:#fff}
+button{cursor:pointer}button.on,button.p{background:#1f4e8c;color:#fff;border-color:#1f4e8c}button:disabled{opacity:.5;cursor:default}
+.card{background:#fff;border:1px solid #e1e4ea;border-radius:12px;padding:14px;margin-bottom:14px}
+.scroll{overflow:auto;max-height:calc(100vh - 190px)}
+table{border-collapse:separate;border-spacing:3px;width:100%}
+th{font-size:12px;position:sticky;top:0;background:#fff;z-index:2;padding:4px 2px;min-width:104px;vertical-align:top}
+td{height:34px;text-align:center;border-radius:6px;font-size:12px;white-space:nowrap}
+th:first-child,td.n{position:sticky;left:0;background:#fff;text-align:left;font-weight:600;min-width:100px;z-index:1}th:first-child{z-index:3}
+.mes th{min-width:44px}.mes td{font-size:10px;line-height:1.25}.mes th:first-child{min-width:100px}
+.edit td[data-p],.edit .d[data-d]{cursor:pointer}
+.azul{background:#eaf1fb;color:#173a69}.verde{background:#d9f0e1;color:#17603a}.rojo{background:#fbdcdc;color:#8c1d1d}.lima{background:#e7f3c9;color:#48620b}.amarillo{background:#fff3b8;color:#6b5600}.rosa{background:#f8ddf0;color:#85246b}.violeta{background:#e8defa;color:#4b2a92}.naranja{background:#ffe4c7;color:#8a4a06}.celeste{background:#d4eef2;color:#0d5964}.gris{background:#e6e8ec;color:#333}
+.vacio{background:#fafbfc;box-shadow:inset 0 0 0 1px #e3e6eb}
+small.tag{display:block;font-size:10px;border-radius:4px;margin-top:3px;padding:2px 3px;font-weight:600}
+.leg span{display:inline-block;padding:4px 9px;border-radius:6px;margin:6px 6px 0 0;font-size:11px}
+.gana{box-shadow:inset 0 0 0 2px #e8590c!important}.plus{font-style:normal;font-size:10px;color:#c2410c;font-weight:700}
+.th.x{}th.x,td.x{width:1%;min-width:0!important;padding:0 3px;font-size:11px;white-space:nowrap}th.x{vertical-align:bottom;line-height:1.15}td.x{font-size:12px}
+.s{display:none}@media(max-width:600px){.l{display:none}.s{display:inline}}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.h{text-align:center;font-weight:600}.d{min-height:76px;border-radius:8px;padding:6px;overflow:hidden}.d b{display:block;margin-bottom:4px}
+.stats{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}.stat{flex:1;min-width:100px;border:1px solid #e1e4ea;border-radius:8px;padding:8px}.stat b{font-size:19px;display:block}
+.cols{display:grid;grid-template-columns:1.4fr 1fr;gap:14px;align-items:start}@media(max-width:800px){.cols{grid-template-columns:1fr}.d{min-height:64px;padding:3px;font-size:10px}}
+label{display:block;font-weight:600;margin:14px 0 6px}
+.chip{border-radius:20px;border:2px solid transparent;margin:0 5px 5px 0;padding:6px 11px}.chip.sel{border-color:#1f4e8c;font-weight:700}
+.hora{width:90px}.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #eee}
+dialog{border:0;border-radius:12px;padding:18px;width:min(480px,94vw);margin:auto;box-shadow:0 10px 40px #0004}dialog::backdrop{background:#0006}
+#msg{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#1c2330;color:#fff;padding:10px 16px;border-radius:8px;display:none;z-index:9}
+</style></head><body>
+<div class="top"><h1>Horarios del área</h1><div id="tabs"></div></div>
+<div id="main"><div class="card">Cargando…</div></div>
+<dialog id="dlg"></dialog><div id="msg"></div>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const WD=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'],MES=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+const COL=['azul','verde','rojo','lima','amarillo','rosa','violeta','naranja','celeste','gris'];
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const date=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n),wd=d=>(d.getDay()+6)%7,dm=d=>iso(d).slice(8)+'/'+iso(d).slice(5,7);
+const HORA=/^([01]\d|2[0-3]):[0-5]\d$/;
+let auth,EMAIL='',USERS=[],UNS=[],pendDel=null,db,dl,owner=false,CFG=null,M={},ready={c:false,m:false},busy=false;
+let tab='todos',modo='semana',ref=new Date(),who=null;
+let F={ps:new Set(),desde:iso(new Date()),hasta:iso(new Date()),dw:new Set([0,1,2,3,4]),t:'turno',a:'09:00',b:'17:00',n:''};
+function say(t){const m=$('#msg');m.textContent=t;m.style.display='block';clearTimeout(say.x);say.x=setTimeout(()=>m.style.display='none',4000)}
+const est=id=>CFG.estados.find(e=>e.id===id)||{nombre:id,corto:'?',color:'gris'};
+const get=(p,s)=>M[s.slice(0,7)]?.[p]?.[s.slice(8)];
+const color=e=>e?(COL.includes(est(e.t).color)?est(e.t).color:'gris'):'vacio';
+function text(e,short){if(!e)return'';if(e.a&&e.t==='turno')return short?esc(e.a)+'<br>'+esc(e.b):esc(e.a)+' – '+esc(e.b);
+ const s=est(e.t);let x=esc(short?s.corto:s.nombre);if(e.n&&!short)x+=' · '+esc(e.n);if(e.a&&!short)x+='<br>'+esc(e.a)+' – '+esc(e.b);return x}
+const tip=e=>e?[est(e.t).nombre,e.a?e.a+' – '+e.b:'',e.n||''].filter(Boolean).join(' · '):'';
+const gana=(p,s)=>{const e=get(p,s);return !!e&&e.t==='turno'&&(wd(date(s))>=5||CFG.dias[s]?.t==='fer')};
+const tot=(p,ds)=>{let f=0,t=0;for(const s of ds){if(gana(p,s))f++;if(get(p,s)?.t==='comp')t++}return{f,t}};
+const saldo=p=>{let f=0,t=0;for(const m in M)for(const d in M[m][p]||{}){const s=m+'-'+d;if(gana(p,s))f++;if(M[m][p][d].t==='comp')t++}return{f,t,s:f-t}};
+const tag=(s,short)=>{const x=CFG.dias[s];if(!x)return'';const t=est(x.t);return`<small class="tag ${color({t:x.t})}" title="${esc(t.nombre+(x.n?': '+x.n:''))}">${esc(short?t.corto:t.nombre)}</small>`};
+const legend=()=>'<div class="leg">'+CFG.estados.map(e=>`<span class="${color({t:e.id})}">${esc((modo==='mes'&&tab==='todos')||(tab==='persona'&&innerWidth<=600)?e.corto+' · ':'')}${esc(e.nombre)}</span>`).join('')+'<span class="gana" style="background:#fff">+C · Compensatorio a favor (turno en sáb, dom o feriado)</span></div>';
+
+function render(){
+ if(!ready.c||!ready.m)return;
+ if(!CFG){const out=`<span style="margin:0 4px;color:#667">${esc(EMAIL)}</span><button data-act="salir">Salir</button>`;
+  if(owner){tab='usuarios';$('#tabs').innerHTML='<button class="on">Usuarios</button> '+out;$('#main').innerHTML='<div class="card"><b>Todavía no hay datos cargados.</b><br>Tocá <b>Importar respaldo</b> y elegí el archivo respaldo.json para empezar.</div>'+vUsuarios()}
+  else{$('#tabs').innerHTML=out;$('#main').innerHTML='<div class="card">Todavía no hay datos cargados. Avisale al administrador.</div>'}
+  return}
+ const T=[['todos','Todos'],['persona','Por persona']];if(owner)T.push(['cargar','Cargar'],['usuarios','Usuarios']);if(!owner&&(tab==='cargar'||tab==='usuarios'))tab='todos';
+ $('#tabs').innerHTML=T.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}">${n}</button>`).join(' ')+(dl?' <button data-act="excel">Descargar Excel</button>'+(tab==='cargar'?'':' <button data-act="img">Guardar imagen</button> <button data-act="pdf">Guardar PDF</button>'):'');
+ document.body.classList.toggle('edit',owner);
+ $('#tabs').insertAdjacentHTML('beforeend',` <span style="margin:0 4px;color:#667">${esc(EMAIL)}</span><button data-act="salir">Salir</button>`);
+ const sc=$('.scroll'),pos=sc&&[sc.scrollLeft,sc.scrollTop];
+ $('#main').innerHTML=tab==='todos'?vTodos():tab==='persona'?vPersona():tab==='cargar'?vCargar():vUsuarios();
+ if(pos&&$('.scroll'))[$('.scroll').scrollLeft,$('.scroll').scrollTop]=pos;
+}
+const nav=label=>`<div><button data-act="prev" aria-label="Anterior">‹</button> <button data-act="hoy">Hoy</button> <button data-act="next" aria-label="Siguiente">›</button> <b style="margin-left:6px">${label}</b></div>`;
+function vTodos(){
+ let days,label;
+ if(modo==='semana'){const s=add(ref,-wd(ref));days=[...Array(7)].map((_,i)=>add(s,i));label=`Semana del ${dm(s)} al ${dm(days[6])}/${days[6].getFullYear()}`}
+ else{const n=new Date(ref.getFullYear(),ref.getMonth()+1,0).getDate();days=[...Array(n)].map((_,i)=>new Date(ref.getFullYear(),ref.getMonth(),i+1));label=MES[ref.getMonth()]+' '+ref.getFullYear()}
+ const short=modo==='mes';
+ let h='<tr><th>Persona</th>'+days.map(d=>`<th>${short?WD[wd(d)][0]+'<br>'+d.getDate():WD[wd(d)]+' '+dm(d)}${tag(iso(d),short)}</th>`).join('')+'<th class="x">A<br>favor</th><th class="x">Toma-<br>dos</th><th class="x">Saldo*</th></tr>';
+ h+=CFG.personas.map(p=>`<tr><td class="n">${esc(p.nombre)}</td>`+days.map(d=>{const s=iso(d),e=get(p.id,s),g=gana(p.id,s);return`<td class="${color(e)}${g?' gana':''}" title="${esc(tip(e)+(g?' · Compensatorio a favor':''))}" data-p="${p.id}" data-d="${s}">${text(e,short)}${g&&!short?' <b class="plus">+C</b>':''}</td>`}).join('')+(()=>{const r=tot(p.id,days.map(iso)),sd=saldo(p.id);return`<td class="vacio x">${r.f}</td><td class="vacio x">${r.t}</td><td class="vacio x"><b>${sd.s>0?'+':''}${sd.s}</b></td>`})()+'</tr>').join('');
+ return`<div class="card"><div class="bar">${nav(label)}<div><button data-modo="semana" class="${short?'':'on'}">Semana</button> <button data-modo="mes" class="${short?'on':''}">Mes</button></div></div><div class="scroll"><table class="${short?'mes':''}">${h}</table></div>${legend()}<p style="margin-top:8px;color:#667">A favor y Tomados: del período que se ve. *Saldo: a favor menos tomados, acumulado de todo lo cargado.</p></div>`;
+}
+function vPersona(){
+ if(!CFG.personas.some(p=>p.id===who))who=CFG.personas[0]?.id;
+ const y=ref.getFullYear(),m=ref.getMonth(),n=new Date(y,m+1,0).getDate(),count={};let feriados=0,favor=0;
+ let g=WD.map(w=>`<div class="h">${w}</div>`).join('')+'<div></div>'.repeat(wd(new Date(y,m,1)));
+ for(let i=1;i<=n;i++){const s=iso(new Date(y,m,i)),e=get(who,s);if(gana(who,s))favor++;if(e){count[e.t]=(count[e.t]||0)+1;if(e.t==='turno'&&CFG.dias[s]?.t==='fer')feriados++}
+  g+=`<div class="d ${color(e)}${gana(who,s)?' gana':''}" data-p="${who}" data-d="${s}" title="${esc(tip(e))}"><b>${i}${gana(who,s)?' <span class="plus">+C</span>':''}</b><span class="l">${text(e)}${tag(s)}</span><span class="s">${text(e,true)}${tag(s,true)}</span></div>`}
+ const st=[[count.turno,'Días con turno'],[feriados,'Feriados trabajados'],[favor,'Compensatorio a favor'],...CFG.estados.filter(x=>x.id!=='turno'&&count[x.id]).map(x=>[count[x.id],x.nombre]),[saldo(who).s,'Saldo acumulado (a favor − tomados)']]
+  .map(([v,l])=>`<div class="stat"><b>${v||0}</b>${esc(l)}</div>`).join('');
+ return`<div class="card"><div class="bar"><select id="who" aria-label="Persona">${CFG.personas.map(p=>`<option value="${p.id}" ${p.id===who?'selected':''}>${esc(p.nombre)}</option>`).join('')}</select>${nav(MES[m]+' '+y)}</div><div class="stats">${st}</div><div class="cal">${g}</div>${legend()}</div>`;
+}
+const stateChips=(sel,attr)=>CFG.estados.map(e=>`<button type="button" class="chip ${color({t:e.id})} ${sel===e.id?'sel':''}" ${attr}="${e.id}">${esc(e.nombre)}</button>`).join('')+`<button type="button" class="chip vacio ${sel===''?'sel':''}" ${attr}="">Vaciar</button>`;
+const timeFields=(o,p)=>`<label>Horario (formato 09:00${o.t==='turno'?'':', opcional'})</label>Entrada <input class="hora" id="${p}a" value="${esc(o.a)}" placeholder="09:00" maxlength="5" inputmode="numeric" autocomplete="off"> Salida <input class="hora" id="${p}b" value="${esc(o.b)}" placeholder="17:00" maxlength="5" inputmode="numeric" autocomplete="off"><label>Nota (opcional)</label><input id="${p}n" value="${esc(o.n)}" maxlength="60" style="width:100%">`;
+function dates(){const out=[];if(!F.desde||!F.hasta)return out;for(let d=date(F.desde),end=date(F.hasta);d<=end&&out.length<=366;d=add(d,1))if(F.dw.has(wd(d)))out.push(iso(d));return out}
+function vCargar(){
+ const n=F.ps.size*dates().length,used=[...F.ps].reduce((a,p)=>a+dates().filter(s=>get(p,s)).length,0);
+ return`<div class="cols"><div class="card"><h2>Cargar horarios</h2><label>1. Personas</label>${CFG.personas.map(p=>`<button class="chip ${F.ps.has(p.id)?'sel azul':'gris'}" data-per="${p.id}">${esc(p.nombre)}</button>`).join('')}<button class="chip vacio" data-act="todas">Todas / ninguna</button>
+ <label>2. Fechas</label>Desde <input type="date" id="desde" value="${F.desde}"> Hasta <input type="date" id="hasta" value="${F.hasta}">
+ <label>Días de la semana</label>${WD.map((w,i)=>`<button class="chip ${F.dw.has(i)?'sel azul':'gris'}" data-dw="${i}">${w}</button>`).join('')}
+ <label>3. Estado</label>${stateChips(F.t,'data-st')}${F.t?timeFields(F,'f'):''}
+ <p style="margin-top:14px">${used?`Se van a reemplazar <b>${used}</b> cargas que ya existen.`:''}</p>
+ <div style="text-align:right"><button class="p" data-act="guardar" ${n&&!busy?'':'disabled'}>${F.t?'Guardar':'Vaciar'} ${n} ${n===1?'carga':'cargas'}</button></div></div>
+ <div><div class="card"><h2>Días especiales</h2><p>Valen para todas las personas.</p>${Object.keys(CFG.dias).sort().map(s=>`<div class="row"><span>${dm(date(s))}/${s.slice(0,4)} ${esc(CFG.dias[s].n||'')}</span><span><span class="tag ${color({t:CFG.dias[s].t})}">${esc(est(CFG.dias[s].t).nombre)}</span> <button data-deldia="${s}" aria-label="Quitar">×</button></span></div>`).join('')}
+ <label>Agregar fecha</label><input type="date" id="dd"> <select id="dt"><option value="fer">Feriado</option><option value="nolab">Día no laborable</option><option value="asu">Asueto</option></select> <input id="dn" placeholder="Descripción" maxlength="60"> <button data-act="adddia">Agregar</button></div>
+ <div class="card"><h2>Nuevo estado</h2><input id="en" placeholder="Nombre" maxlength="30"> <select id="ec" aria-label="Color">${COL.map(c=>`<option>${c}</option>`).join('')}</select> <button data-act="addest">Agregar</button></div>
+ <div class="card"><h2>Nueva persona</h2><input id="pn" placeholder="Apellido" maxlength="40"> <button data-act="addper">Agregar</button></div></div></div>`;
+}
+function vUsuarios(){
+ return`<div class="cols"><div class="card"><h2>Usuarios con acceso</h2><p style="margin-bottom:8px">Solo pueden entrar los correos de esta lista. Cada persona nueva necesita su <b>código de invitación</b>: pasáselo por WhatsApp o en persona; lo usa una sola vez al ingresar.</p>${[...USERS].sort((a,b)=>a.id.localeCompare(b.id)).map(u=>`<div class="row"><span>${esc(u.id)}${u.uid?'':` <small style="color:#8a4a06">· Pendiente, código <b style="font-size:14px;letter-spacing:1px">${esc(u.codigo||'')}</b></small>`}</span><span>${u.uid?'':`<button data-newcode="${esc(u.id)}">Nuevo código</button> `}${esc(u.rol==='admin'?'Administrador':'Lector')} ${u.id===EMAIL?'(vos)':pendDel===u.id?`<button data-deluser-ok="${esc(u.id)}" style="color:#b42318">Sí, quitar</button> <button data-act="nodel">No</button>`:`<button data-deluser="${esc(u.id)}" aria-label="Quitar">×</button>`}</span></div>`).join('')}
+ <label>Agregar usuario</label><input id="ue" type="email" placeholder="correo@ejemplo.com" style="min-width:240px"> <select id="ur"><option value="lector">Lector (solo ve)</option><option value="admin">Administrador (edita)</option></select> <button class="p" data-act="adduser">Agregar</button></div>
+ <div class="card"><h2>Respaldo</h2><p style="margin-bottom:10px">Guarda o recupera todos los horarios y la configuración.</p><button data-act="export">Exportar respaldo</button> <button data-act="import">Importar respaldo</button><input type="file" id="imp" accept=".json,application/json" hidden></div></div>`}
+function exportar(){dl.save({filename:'respaldo-horarios.json',data:new Blob([JSON.stringify({version:1,config:CFG,meses:Object.fromEntries(Object.entries(M).map(([k,v])=>[k,{p:v}]))})],{type:'application/json'})})}
+const gen=()=>{const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';return[...crypto.getRandomValues(new Uint8Array(8))].map(x=>a[x%a.length]).join('')};
+/* escritura: una a la vez */
+async function write(fn){if(busy)return false;busy=true;try{await fn();say('Guardado');return true}catch(e){say('No se pudo guardar: '+(e.message||e.code||e));return false}finally{busy=false;render()}}
+const saveCfg=change=>write(async()=>{const c=structuredClone(CFG);change(c);await db.doc('config/app').set(c);CFG=c});
+function saveCells(ps,ds,val){return write(async()=>{for(const m of new Set(ds.map(s=>s.slice(0,7)))){const data=structuredClone(M[m]||{});
+ for(const p of ps)for(const s of ds)if(s.startsWith(m)){data[p]??={};if(val)data[p][s.slice(8)]=val;else delete data[p][s.slice(8)]}
+ await db.doc('meses/'+m).set({p:data});M[m]=data}})}
+function value(o){if(!o.t)return null;const a=o.a.trim(),b=o.b.trim(),n=o.n.trim();
+ if(o.t==='turno'&&!(a&&b))throw'Completá entrada y salida.';
+ if((a||b)&&!(HORA.test(a)&&HORA.test(b)))throw'Escribí las horas como 09:00.';
+ return{t:o.t,...(a&&{a,b}),...(n&&{n})}}
+let E=null;
+function drawDlg(){
+ if(E.conf==='import'){$('#dlg').innerHTML=`<h2>¿Importar respaldo?</h2><p style="margin:12px 0">Se reemplazan la configuración y los horarios de los <b>${Object.keys(E.data.meses).length}</b> meses del archivo. Los meses que no estén en el archivo se mantienen.</p><div style="text-align:right"><button data-act="cerrar">Cancelar</button> <button class="p" data-act="import-ok">Sí, importar</button></div>`;return}
+ if(E.conf){const bulk=E.conf==='bulk',n=F.ps.size*dates().length,pp=CFG.personas.find(x=>x.id===E.p);
+  $('#dlg').innerHTML=`<h2>¿Confirmás que querés borrar?</h2><p style="margin:12px 0">${bulk?`Se van a vaciar <b>${n}</b> ${n===1?'carga':'cargas'} (se pierden los horarios o estados que tengan).`:`Se borra lo cargado para <b>${esc(pp.nombre)}</b> el <b>${dm(date(E.d))}/${E.d.slice(0,4)}</b>.`} Esta acción no se puede deshacer.</p><div style="text-align:right"><button data-act="${bulk?'cerrar':'volver'}">Cancelar</button> <button class="p" style="background:#b42318;border-color:#b42318" data-act="${bulk?'vaciar-ok':'borrar-ok'}">Sí, borrar</button></div>`;return}
+ const p=CFG.personas.find(x=>x.id===E.p);$('#dlg').innerHTML=`<h2>${esc(p.nombre)} · ${WD[wd(date(E.d))]} ${dm(date(E.d))}</h2>${stateChips(E.t,'data-est')}${E.t?timeFields(E,'e'):''}<div style="display:flex;justify-content:space-between;margin-top:16px"><span>${get(E.p,E.d)?'<button data-act="borrar" style="color:#b42318;border-color:#b42318">Borrar</button>':''}</span><span><button data-act="cerrar">Cancelar</button> <button class="p" data-act="ok">Guardar</button></span></div>`}
+const lib=(src,g)=>window[g]?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.append(s)});
+async function capture(kind){try{
+ const card=$('#main .card');if(!card)return;say('Generando…');
+ await lib('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js','html2canvas');
+ if(kind==='pdf')await lib('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js','jspdf');
+ const tw=(card.querySelector('.scroll table')?.scrollWidth||0)+34,ww=Math.max(innerWidth,tw+40);
+ const cv=await html2canvas(card,{scale:2,backgroundColor:'#ffffff',windowWidth:ww,onclone:doc=>{
+  const c=doc.querySelector('#main .card');if(tw>34)c.style.width=tw+'px';
+  doc.querySelectorAll('.bar button').forEach(b=>b.remove());
+  doc.querySelectorAll('select').forEach(x=>{const b=doc.createElement('b');b.textContent=x.options[x.selectedIndex].text;x.replaceWith(b)});
+  doc.querySelectorAll('.scroll').forEach(x=>{x.style.maxHeight='none';x.style.overflow='visible'});
+  doc.querySelectorAll('.vacio').forEach(x=>{x.style.setProperty('box-shadow','none','important');x.style.border='1px solid #e3e6eb'});
+  doc.querySelectorAll('.gana').forEach(x=>{x.style.setProperty('box-shadow','none','important');x.style.border='2px solid #e8590c'});
+  doc.querySelectorAll('th,td').forEach(x=>x.style.position='static')}});
+ const name=('Horarios '+($('.bar b')?.textContent||'')).replace(/\//g,'-').replace(/[^\p{L}\p{N} ._-]/gu,'').trim();
+ if(kind==='pdf'){const P=new window.jspdf.jsPDF({orientation:'landscape',unit:'pt',format:'a4'}),W=P.internal.pageSize.getWidth(),H=P.internal.pageSize.getHeight(),k=Math.min((W-40)/cv.width,(H-40)/cv.height),w=cv.width*k,h=cv.height*k;
+  P.addImage(cv.toDataURL('image/jpeg',.92),'JPEG',(W-w)/2,20,w,h);await dl.save({filename:name+'.pdf',data:P.output('blob')})}
+ else await dl.save({filename:name+'.png',data:await new Promise(ok=>cv.toBlob(ok,'image/png'))});
+}catch(e){say('No se pudo generar el archivo')}}
+async function excel(){try{
+ if(!window.XLSX)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=no;document.head.append(s)});
+ const all=Object.keys(M).flatMap(m=>Object.values(M[m]).flatMap(o=>Object.keys(o).map(d=>m+'-'+d))).sort();if(!all.length)return say('No hay datos');
+ const ds=[];for(let d=date(all[0]);d<=date(all.at(-1));d=add(d,1))ds.push(iso(d));
+ const plain=e=>!e?'':e.t==='turno'?e.a+' A '+e.b:tip(e).toUpperCase();
+ const rows=[['OPERADORES',...ds.map(s=>WD[wd(date(s))]+' '+dm(date(s))+'/'+s.slice(0,4))],['DÍA ESPECIAL',...ds.map(s=>CFG.dias[s]?est(CFG.dias[s].t).nombre:'')],...CFG.personas.map(p=>[p.nombre,...ds.map(s=>plain(get(p.id,s)))])];
+ const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=rows[0].map(()=>({wch:18}));const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Horarios');
+ await dl.save({filename:'Horarios del area.xlsx',data:new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})])});
+}catch(e){say('No se descargó el archivo')}}
+
+document.addEventListener('input',e=>{const t=e.target;if(t.classList.contains('hora')){let d=t.value.replace(/\D/g,'').slice(0,4);const del=(e.inputType||'').startsWith('delete');if(d.length===1&&+d>2&&!del)d='0'+d;t.value=d.length>2?d.slice(0,2)+':'+d.slice(2):(d.length===2&&!del?d+':':d)}const i=t.id,v=t.value;
+ if(i[0]==='f'&&i.length===2)F[i[1]]=v;if(i[0]==='e'&&i.length===2&&E)E[i[1]]=v});
+document.addEventListener('change',async e=>{const i=e.target.id;if(i==='imp'){const f=e.target.files[0];e.target.value='';if(!f)return;try{const D=JSON.parse(await f.text());if(!D.config||!D.meses)throw 0;E={conf:'import',data:D};drawDlg();$('#dlg').showModal()}catch(x){say('El archivo no es un respaldo válido.')}return}if(i==='who'){who=e.target.value;render()}if(i==='desde'||i==='hasta'){F[i]=e.target.value;render()}});
+document.addEventListener('click',async ev=>{
+ const el=ev.target.closest('button,[data-d]');if(!el||(!CFG&&!owner&&el.dataset.act!=='salir'))return;const d=el.dataset,toggle=(s,v)=>s.has(v)?s.delete(v):s.add(v);
+ if(d.tab){tab=d.tab;render()}
+ else if(d.modo){modo=d.modo;render()}
+ else if(d.per){toggle(F.ps,d.per);render()}
+ else if(d.dw){toggle(F.dw,+d.dw);render()}
+ else if('st'in d){F.t=d.st;render()}
+ else if('est'in d){E.t=d.est;drawDlg()}
+ else if(d.newcode){const u=USERS.find(x=>x.id===d.newcode);write(()=>db.doc('usuarios/'+d.newcode).set({rol:u?.rol||'lector',codigo:gen()}))}
+ else if(d.deluser){pendDel=d.deluser;render()}
+ else if(d.deluserOk){const e=d.deluserOk;pendDel=null;write(()=>db.doc('usuarios/'+e).delete())}
+ else if(d.deldia)saveCfg(c=>delete c.dias[d.deldia]);
+ else if(d.p&&d.d){if(!owner)return;const c=get(d.p,d.d);E={p:d.p,d:d.d,t:c?.t??'turno',a:c?.a??'',b:c?.b??'',n:c?.n??''};drawDlg();$('#dlg').showModal()}
+ else if(d.act){const a=d.act;
+  if(a==='prev'||a==='next'){const k=a==='prev'?-1:1;ref=tab==='todos'&&modo==='semana'?add(ref,7*k):new Date(ref.getFullYear(),ref.getMonth()+k,1);render()}
+  else if(a==='hoy'){ref=new Date();render()}
+  else if(a==='excel')excel();
+  else if(a==='img'||a==='pdf')capture(a);
+  else if(a==='todas'){F.ps=new Set(F.ps.size===CFG.personas.length?[]:CFG.personas.map(p=>p.id));render()}
+  else if(a==='cerrar')$('#dlg').close();
+  else if(a==='ok'){let v;try{v=value(E)}catch(m){return say(m)}if(await saveCells([E.p],[E.d],v))$('#dlg').close()}
+  else if(a==='salir')auth.signOut();
+  else if(a==='nodel'){pendDel=null;render()}
+  else if(a==='export')exportar();
+  else if(a==='import')$('#imp').click();
+  else if(a==='import-ok'){const D=E.data;if(await write(async()=>{await db.doc('config/app').set(D.config);for(const[k,v]of Object.entries(D.meses))await db.doc('meses/'+k).set({p:v.p||{}})}))$('#dlg').close()}
+  else if(a==='adduser'){const e=$('#ue').value.trim().toLowerCase();if(!/^\S+@\S+\.\S+$/.test(e))return say('Escribí un correo válido.');if(USERS.some(x=>x.id===e))return say('Ese correo ya está en la lista.');write(()=>db.doc('usuarios/'+e).set({rol:$('#ur').value,codigo:gen()}))}
+  else if(a==='borrar'){E.conf='one';drawDlg()}
+  else if(a==='volver'){E.conf=null;drawDlg()}
+  else if(a==='borrar-ok'){if(await saveCells([E.p],[E.d],null))$('#dlg').close()}
+  else if(a==='vaciar-ok'){if(await saveCells([...F.ps],dates(),null)){$('#dlg').close();F.ps.clear();render()}}
+  else if(a==='guardar'){if(!F.t){E={conf:'bulk'};drawDlg();$('#dlg').showModal();return}let v;try{v=value(F)}catch(m){return say(m)}if(await saveCells([...F.ps],dates(),v)){F.ps.clear();render()}}
+  else if(a==='adddia'){const f=$('#dd').value,t=$('#dt').value,n=$('#dn').value.trim();if(!f)return say('Elegí la fecha.');saveCfg(c=>c.dias[f]={t,n})}
+  else if(a==='addest'){const n=$('#en').value.trim(),col=$('#ec').value;if(!n)return say('Poné un nombre.');saveCfg(c=>c.estados.push({id:'x'+Date.now().toString(36),nombre:n,corto:n.slice(0,2).toUpperCase(),color:col}))}
+  else if(a==='addper'){const n=$('#pn').value.trim();if(!n)return say('Poné un apellido.');saveCfg(c=>c.personas.push({id:'p'+Date.now().toString(36),nombre:n}))}
+ }
+});
+(async()=>{
+ const show=h=>{$('#tabs').innerHTML='';$('#main').innerHTML=`<div class="card" style="max-width:460px;margin:40px auto;text-align:center">${h}</div>`};
+ const cfg=window.FIREBASE_CONFIG;
+ if(!cfg||!cfg.apiKey||cfg.apiKey.startsWith('PEGAR'))return show('<h2>Falta configurar Firebase</h2><p>Completá el archivo firebase-config.js (mirá el README).</p>');
+ try{firebase.initializeApp(cfg)}catch(e){return show('No se pudo iniciar Firebase.')}
+ auth=firebase.auth();db=firebase.firestore();
+ dl={save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}};
+ const ERR={'auth/invalid-credential':'Correo o contraseña incorrectos.','auth/wrong-password':'Correo o contraseña incorrectos.','auth/user-not-found':'Correo o contraseña incorrectos.','auth/email-already-in-use':'Ese correo ya tiene una cuenta. Usá "Ingresar" o "Olvidé mi contraseña".','auth/weak-password':'La contraseña debe tener al menos 6 caracteres.','auth/invalid-email':'El correo no es válido.','auth/missing-password':'Escribí la contraseña.','auth/too-many-requests':'Demasiados intentos. Esperá unos minutos.','auth/network-request-failed':'Sin conexión a internet.','auth/popup-closed-by-user':'','auth/cancelled-popup-request':''};
+ const msgErr=e=>ERR[e&&e.code]??'No se pudo completar la acción.';
+ const login=(msg,ok)=>{show(`<h2>Horarios del área</h2><p style="margin:10px 0 14px">Ingresá para ver los horarios.</p>
+  <input id="lem" type="email" placeholder="Correo" autocomplete="username" style="width:100%;margin-bottom:8px">
+  <input id="lpw" type="password" placeholder="Contraseña" autocomplete="current-password" style="width:100%;margin-bottom:10px">
+  <button class="p" id="lin" style="width:100%">Ingresar</button>
+  <div style="margin:10px 0"><button id="lnew">Crear cuenta</button> <button id="lrs">Olvidé mi contraseña</button></div>
+  <p style="color:#667;margin:8px 0">o</p><button id="go" style="width:100%">Ingresar con Google</button>
+  <p style="margin-top:12px;color:${ok?'#17603a':'#b42318'}">${esc(msg||'')}</p>`);
+  const em=()=>$('#lem').value.trim().toLowerCase(),pw=()=>$('#lpw').value,run=f=>f().catch(e=>login(msgErr(e)));
+  $('#lin').onclick=()=>run(()=>auth.signInWithEmailAndPassword(em(),pw()));
+  $('#lpw').onkeydown=e=>{if(e.key==='Enter')$('#lin').click()};
+  $('#lnew').onclick=()=>run(async()=>{await auth.createUserWithEmailAndPassword(em(),pw())});
+  $('#lrs').onclick=()=>run(async()=>{if(!em())return login('Escribí tu correo y volvé a tocar "Olvidé mi contraseña".');await auth.sendPasswordResetEmail(em());login('Si el correo tiene una cuenta, te enviamos un mensaje para cambiar la contraseña.',true)});
+  $('#go').onclick=()=>run(()=>auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()))};
+ const claim=(u,mail,msg)=>{show(`<h2>Código de invitación</h2><p style="margin:10px 0 14px">La cuenta <b>${esc(mail)}</b> todavía no está habilitada. Ingresá el código que te pasó el administrador.</p><input id="cc" placeholder="Código" maxlength="12" autocomplete="off" style="text-transform:uppercase;letter-spacing:2px;width:100%;margin-bottom:10px"><button class="p" id="cok">Activar</button> <button id="cout">Salir</button><p style="margin-top:12px;color:#b42318">${esc(msg||'')}</p>`);
+  $('#cout').onclick=()=>auth.signOut();
+  $('#cc').onkeydown=e=>{if(e.key==='Enter')$('#cok').click()};
+  $('#cok').onclick=async()=>{const code=$('#cc').value.trim().toUpperCase();if(!code)return claim(u,mail,'Escribí el código.');
+   try{await db.doc('usuarios/'+mail).update({uid:u.uid,intento:code})}catch(e){return claim(u,mail,e&&e.code==='unavailable'?'Sin conexión.':'Código incorrecto, o tu correo no está en la lista.')}handle(auth.currentUser||u)}};
+ const handle=async u=>{
+  UNS.forEach(f=>f());UNS=[];ready={c:false,m:false};CFG=null;M={};USERS=[];owner=false;EMAIL='';
+  if(!u)return login();
+  const mail=(u.email||'').toLowerCase();let rol=null;
+  const leer=async()=>{try{const s=await db.doc('usuarios/'+mail).get();if(s.exists&&s.data().uid===u.uid)rol=s.data().rol}catch(e){}};
+  await leer();
+  if(!rol&&u.emailVerified){try{await db.doc('usuarios/'+mail).update({uid:u.uid})}catch(e){}await leer()}
+  if(!rol)return claim(u,mail);
+  EMAIL=mail;owner=rol==='admin';
+  const bad=()=>show('No se pudieron leer los horarios. Probá recargar la página.');
+  const timer=setTimeout(bad,15000),done=()=>{if(ready.c&&ready.m){clearTimeout(timer);render()}};
+  UNS.push(db.doc('config/app').onSnapshot(s=>{CFG=s.exists?structuredClone(s.data()):null;ready.c=true;done()},bad));
+  UNS.push(db.collection('meses').onSnapshot(q=>{M={};q.docs.forEach(x=>M[x.id]=structuredClone(x.data().p||{}));ready.m=true;done()},bad));
+  if(owner)UNS.push(db.collection('usuarios').onSnapshot(q=>{USERS=q.docs.map(x=>({id:x.id,...x.data()}));if(tab==='usuarios')render()},()=>{}));
+ };
+ auth.onAuthStateChanged(handle);
+})();
+</script></body></html>

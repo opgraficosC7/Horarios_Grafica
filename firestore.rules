@@ -1,0 +1,40 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // El acceso de cada persona es el documento usuarios/<correo en minúsculas>.
+    // Queda "reclamado" cuando ese documento guarda el uid de la cuenta (con el código de invitación
+    // o, si el correo ya está verificado, por ejemplo con Google, sin código).
+    function miDoc() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.token.email.lower())).data;
+    }
+    function habilitado() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/usuarios/$(request.auth.token.email.lower()))
+        && miDoc().get('uid', null) == request.auth.uid;
+    }
+    function admin() {
+      return habilitado() && miDoc().rol == 'admin';
+    }
+
+    match /usuarios/{correo} {
+      allow read: if (request.auth != null && resource.data.get('uid', null) == request.auth.uid) || admin();
+      // La persona reclama su propio documento (una sola vez)
+      allow update: if request.auth != null
+        && request.auth.token.email.lower() == correo
+        && !('uid' in resource.data)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'intento'])
+        && (request.auth.token.email_verified == true
+            || request.resource.data.get('intento', '') == resource.data.get('codigo', null));
+      allow create, update, delete: if admin();
+    }
+    match /config/{id} {
+      allow read: if habilitado();
+      allow write: if admin();
+    }
+    match /meses/{id} {
+      allow read: if habilitado();
+      allow write: if admin();
+    }
+  }
+}
