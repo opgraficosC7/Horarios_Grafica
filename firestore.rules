@@ -15,6 +15,14 @@ service cloud.firestore {
     function admin() {
       return habilitado() && miDoc().rol == 'admin';
     }
+    // Ven todo: administradores y lectores.
+    function veTodo() {
+      return habilitado() && miDoc().rol in ['admin', 'lector'];
+    }
+    // Rol "Solo su información": únicamente la persona que tiene asignada.
+    function esSuyo(persona) {
+      return habilitado() && miDoc().rol == 'propio' && miDoc().get('persona', '') == persona;
+    }
 
     match /usuarios/{correo} {
       allow read: if (request.auth != null && resource.data.get('uid', null) == request.auth.uid) || admin();
@@ -28,13 +36,23 @@ service cloud.firestore {
             || request.resource.data.get('intento', '') == resource.data.get('codigo', null));
       allow create, update, delete: if admin();
     }
+    // config/publico (estados y días especiales, sin nombres) lo lee cualquier habilitado.
     match /config/{id} {
-      allow read: if habilitado();
+      allow read: if veTodo() || (id == 'publico' && habilitado());
       allow write: if admin();
     }
     match /meses/{id} {
-      allow read: if habilitado();
+      allow read: if veTodo();
       allow write: if admin();
+    }
+    // Copia de cada persona.
+    match /propios/{persona} {
+      allow read: if esSuyo(persona) || admin();
+      allow write: if admin();
+      match /meses/{id} {
+        allow read: if esSuyo(persona) || admin();
+        allow write: if admin();
+      }
     }
   }
 }

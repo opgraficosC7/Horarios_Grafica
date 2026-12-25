@@ -26,8 +26,6 @@ small.tag{display:block;font-size:10px;border-radius:4px;margin-top:3px;padding:
 .leg span{display:inline-block;padding:4px 9px;border-radius:6px;margin:6px 6px 0 0;font-size:11px}
 .gana{box-shadow:inset 0 0 0 2px #e8590c!important}.plus{font-style:normal;font-size:10px;color:#c2410c;font-weight:700}
 .th.x{}th.x,td.x{width:1%;min-width:0!important;padding:0 3px;font-size:11px;white-space:nowrap}th.x{vertical-align:bottom;line-height:1.15}td.x{font-size:12px}
-.fila td.n{cursor:pointer}.fila:hover td.n{background:#dbe7f7}.fila:hover td:not(.n),.fila.hl td:not(.n){outline:2px solid #1f4e8c;outline-offset:-2px}
-.fila.hl td.n{background:#1f4e8c;color:#fff}.hasHL .fila:not(.hl) td:not(.n){opacity:.35}.hasHL .fila:not(.hl):hover td:not(.n){opacity:1}
 .s{display:none}@media(max-width:600px){.l{display:none}.s{display:inline}}
 .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.h{text-align:center;font-weight:600}.d{min-height:76px;border-radius:8px;padding:6px;overflow:hidden}.d b{display:block;margin-bottom:4px}
 .stats{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}.stat{flex:1;min-width:100px;border:1px solid #e1e4ea;border-radius:8px;padding:8px}.stat b{font-size:19px;display:block}
@@ -37,6 +35,9 @@ label{display:block;font-weight:600;margin:14px 0 6px}
 .hora{width:90px}.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #eee}
 dialog{border:0;border-radius:12px;padding:18px;width:min(480px,94vw);margin:auto;box-shadow:0 10px 40px #0004}dialog::backdrop{background:#0006}
 #msg{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#1c2330;color:#fff;padding:10px 16px;border-radius:8px;display:none;z-index:9}
+.cal.sem{grid-template-columns:repeat(8,minmax(0,1fr))}.hs{display:block;font-size:11px;margin-top:3px;line-height:1.35}.h50,.h100{display:block;font-weight:600}.h50{color:#8a4a06}.h100{color:#8c1d1d}
+.tsem{border:1px solid #98a2b3;border-radius:8px;padding:6px;text-align:center;overflow:hidden}.tsem b{display:block}
+@media(max-width:600px){.hs,.tsem{font-size:9px}.tsem{padding:3px 1px}}
 </style></head><body>
 <div class="top"><h1>Horarios del área</h1><div id="tabs"></div></div>
 <div id="main"><div class="card">Cargando…</div></div>
@@ -49,12 +50,15 @@ const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+Stri
 const date=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
 const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n),wd=d=>(d.getDay()+6)%7,dm=d=>iso(d).slice(8)+'/'+iso(d).slice(5,7);
 const HORA=/^([01]\d|2[0-3]):[0-5]\d$/;
-let HL=new Set(),auth,EMAIL='',USERS=[],UNS=[],pendDel=null,db,dl,owner=false,CFG=null,M={},ready={c:false,m:false},busy=false;
+let auth,EMAIL='',USERS=[],UNS=[],pendDel=null,db,dl,owner=false,ROL='',PID='',syncDone=false,CFG=null,M={},ready={c:false,m:false},busy=false;
 let tab='todos',modo='semana',ref=new Date(),who=null;
 let F={ps:new Set(),desde:iso(new Date()),hasta:iso(new Date()),dw:new Set([0,1,2,3,4]),t:'turno',a:'09:00',b:'17:00',n:''};
 function say(t){const m=$('#msg');m.textContent=t;m.style.display='block';clearTimeout(say.x);say.x=setTimeout(()=>m.style.display='none',4000)}
 const est=id=>CFG.estados.find(e=>e.id===id)||{nombre:id,corto:'?',color:'gris'};
-const get=(p,s)=>M[s.slice(0,7)]?.[p]?.[s.slice(8)];
+/* Franco y compensatorio no llevan horario. */
+const sinHoras=t=>t==='comp'||/franco|compensatorio/i.test(est(t).nombre);
+/* Si quedó un horario cargado de antes en esos estados, no se muestra ni se cuenta. */
+const get=(p,s)=>{const e=M[s.slice(0,7)]?.[p]?.[s.slice(8)];if(!e||!sinHoras(e.t))return e;const{a,b,...r}=e;return r};
 const color=e=>e?(COL.includes(est(e.t).color)?est(e.t).color:'gris'):'vacio';
 function text(e,short){if(!e)return'';if(e.a&&e.t==='turno')return short?esc(e.a)+'<br>'+esc(e.b):esc(e.a)+' – '+esc(e.b);
  const s=est(e.t);let x=esc(short?s.corto:s.nombre);if(e.n&&!short)x+=' · '+esc(e.n);if(e.a&&!short)x+='<br>'+esc(e.a)+' – '+esc(e.b);return x}
@@ -62,6 +66,13 @@ const tip=e=>e?[est(e.t).nombre,e.a?e.a+' – '+e.b:'',e.n||''].filter(Boolean).
 const gana=(p,s)=>{const e=get(p,s);return !!e&&e.t==='turno'&&(wd(date(s))>=5||CFG.dias[s]?.t==='fer')};
 const tot=(p,ds)=>{let f=0,t=0;for(const s of ds){if(gana(p,s))f++;if(get(p,s)?.t==='comp')t++}return{f,t}};
 const saldo=p=>{let f=0,t=0;for(const m in M)for(const d in M[m][p]||{}){const s=m+'-'+d;if(gana(p,s))f++;if(M[m][p][d].t==='comp')t++}return{f,t,s:f-t}};
+/* Horas, en minutos. Lun a vie: hasta 8 h normales y el resto al 50%. Sáb, dom y feriado: todo al 100%.
+   Cuenta cualquier estado con horario; un turno que cruza la medianoche pertenece al día en que empieza. */
+const mins=e=>{if(!e?.a||!e.b)return 0;const m=t=>+t.slice(0,2)*60+ +t.slice(3),d=m(e.b)-m(e.a);return d<0?d+1440:d};
+const horas=(p,ds)=>{const h={n:0,m:0,c:0,t:0};for(const s of ds){const d=mins(get(p,s));h.t+=d;if(wd(date(s))>=5||CFG.dias[s]?.t==='fer')h.c+=d;else{h.n+=Math.min(d,480);h.m+=Math.max(0,d-480)}}return h};
+const hm=m=>Math.floor(m/60)+(m%60?':'+String(m%60).padStart(2,'0'):'');
+const extra=h=>(h.m?`<span class="h50">${hm(h.m)} al 50%</span>`:'')+(h.c?`<span class="h100">${hm(h.c)} al 100%</span>`:'');
+const tipH=h=>h.t?[hm(h.t)+' h',h.m?hm(h.m)+' h al 50%':'',h.c?hm(h.c)+' h al 100%':''].filter(Boolean).join(' · '):'';
 const tag=(s,short)=>{const x=CFG.dias[s];if(!x)return'';const t=est(x.t);return`<small class="tag ${color({t:x.t})}" title="${esc(t.nombre+(x.n?': '+x.n:''))}">${esc(short?t.corto:t.nombre)}</small>`};
 const legend=()=>'<div class="leg">'+CFG.estados.map(e=>`<span class="${color({t:e.id})}">${esc((modo==='mes'&&tab==='todos')||(tab==='persona'&&innerWidth<=600)?e.corto+' · ':'')}${esc(e.nombre)}</span>`).join('')+'<span class="gana" style="background:#fff">+C · Compensatorio a favor (turno en sáb, dom o feriado)</span></div>';
 
@@ -71,7 +82,8 @@ function render(){
   if(owner){tab='usuarios';$('#tabs').innerHTML='<button class="on">Usuarios</button> '+out;$('#main').innerHTML='<div class="card"><b>Todavía no hay datos cargados.</b><br>Tocá <b>Importar respaldo</b> y elegí el archivo respaldo.json para empezar.</div>'+vUsuarios()}
   else{$('#tabs').innerHTML=out;$('#main').innerHTML='<div class="card">Todavía no hay datos cargados. Avisale al administrador.</div>'}
   return}
- const T=[['todos','Todos'],['persona','Por persona']];if(owner)T.push(['cargar','Cargar'],['usuarios','Usuarios']);if(!owner&&(tab==='cargar'||tab==='usuarios'))tab='todos';
+ const propio=ROL==='propio';if(propio)tab='persona';
+ const T=propio?[['persona','Mi horario']]:[['todos','Todos'],['persona','Por persona']];if(owner)T.push(['cargar','Cargar'],['usuarios','Usuarios']);if(!owner&&(tab==='cargar'||tab==='usuarios'))tab='todos';
  $('#tabs').innerHTML=T.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}">${n}</button>`).join(' ')+(dl?' <button data-act="excel">Descargar Excel</button>'+(tab==='cargar'?'':' <button data-act="img">Guardar imagen</button> <button data-act="pdf">Guardar PDF</button>'):'');
  document.body.classList.toggle('edit',owner);
  $('#tabs').insertAdjacentHTML('beforeend',` <span style="margin:0 4px;color:#667">${esc(EMAIL)}</span><button data-act="salir">Salir</button>`);
@@ -85,22 +97,25 @@ function vTodos(){
  if(modo==='semana'){const s=add(ref,-wd(ref));days=[...Array(7)].map((_,i)=>add(s,i));label=`Semana del ${dm(s)} al ${dm(days[6])}/${days[6].getFullYear()}`}
  else{const n=new Date(ref.getFullYear(),ref.getMonth()+1,0).getDate();days=[...Array(n)].map((_,i)=>new Date(ref.getFullYear(),ref.getMonth(),i+1));label=MES[ref.getMonth()]+' '+ref.getFullYear()}
  const short=modo==='mes';
- let h='<tr><th>Persona</th>'+days.map(d=>`<th>${short?WD[wd(d)][0]+'<br>'+d.getDate():WD[wd(d)]+' '+dm(d)}${tag(iso(d),short)}</th>`).join('')+'<th class="x">A<br>favor</th><th class="x">Toma-<br>dos</th><th class="x">Saldo*</th></tr>';
- h+=CFG.personas.map(p=>`<tr class="fila${HL.has(p.id)?' hl':''}"><td class="n" data-hl="${p.id}" title="Clic para resaltar la fila">${esc(p.nombre)}</td>`+days.map(d=>{const s=iso(d),e=get(p.id,s),g=gana(p.id,s);return`<td class="${color(e)}${g?' gana':''}" title="${esc(tip(e)+(g?' · Compensatorio a favor':''))}" data-p="${p.id}" data-d="${s}">${text(e,short)}${g&&!short?' <b class="plus">+C</b>':''}</td>`}).join('')+(()=>{const r=tot(p.id,days.map(iso)),sd=saldo(p.id);return`<td class="vacio x">${r.f}</td><td class="vacio x">${r.t}</td><td class="vacio x"><b>${sd.s>0?'+':''}${sd.s}</b></td>`})()+'</tr>').join('');
- return`<div class="card"><div class="bar">${nav(label)}<div>${HL.size?'<button data-act="nohl">Quitar resaltado</button> ':''}<button data-modo="semana" class="${short?'':'on'}">Semana</button> <button data-modo="mes" class="${short?'on':''}">Mes</button></div></div><div class="scroll"><table class="${short?'mes':''}${HL.size?' hasHL':''}">${h}</table></div>${legend()}<p style="margin-top:8px;color:#667">A favor y Tomados: del período que se ve. *Saldo: a favor menos tomados, acumulado de todo lo cargado.</p></div>`;
+ let h='<tr><th>Persona</th>'+days.map(d=>`<th>${short?WD[wd(d)][0]+'<br>'+d.getDate():WD[wd(d)]+' '+dm(d)}${tag(iso(d),short)}</th>`).join('')+'<th class="x">A<br>favor</th><th class="x">Toma-<br>dos</th><th class="x">Saldo*</th><th class="x">Horas<br>norm.</th><th class="x">Al<br>50%</th><th class="x">Al<br>100%</th><th class="x">Total<br>horas</th></tr>';
+ h+=CFG.personas.map(p=>`<tr><td class="n">${esc(p.nombre)}</td>`+days.map(d=>{const s=iso(d),e=get(p.id,s),g=gana(p.id,s);return`<td class="${color(e)}${g?' gana':''}" title="${esc([tip(e),tipH(horas(p.id,[s])),g?'Compensatorio a favor':''].filter(Boolean).join(' · '))}" data-p="${p.id}" data-d="${s}">${text(e,short)}${g&&!short?' <b class="plus">+C</b>':''}</td>`}).join('')+(()=>{const r=tot(p.id,days.map(iso)),sd=saldo(p.id);return`<td class="vacio x">${r.f}</td><td class="vacio x">${r.t}</td><td class="vacio x"><b>${sd.s>0?'+':''}${sd.s}</b></td>`+(()=>{const x=horas(p.id,days.map(iso));return[x.n,x.m,x.c,x.t].map(v=>`<td class="vacio x">${hm(v)}</td>`).join('')})()})()+'</tr>').join('');
+ return`<div class="card"><div class="bar">${nav(label)}<div><button data-modo="semana" class="${short?'':'on'}">Semana</button> <button data-modo="mes" class="${short?'on':''}">Mes</button></div></div><div class="scroll"><table class="${short?'mes':''}">${h}</table></div>${legend()}<p style="margin-top:8px;color:#667">A favor y Tomados: del período que se ve. *Saldo: a favor menos tomados, acumulado de todo lo cargado.</p></div>`;
 }
 function vPersona(){
  if(!CFG.personas.some(p=>p.id===who))who=CFG.personas[0]?.id;
  const y=ref.getFullYear(),m=ref.getMonth(),n=new Date(y,m+1,0).getDate(),count={};let feriados=0,favor=0;
- let g=WD.map(w=>`<div class="h">${w}</div>`).join('')+'<div></div>'.repeat(wd(new Date(y,m,1)));
- for(let i=1;i<=n;i++){const s=iso(new Date(y,m,i)),e=get(who,s);if(gana(who,s))favor++;if(e){count[e.t]=(count[e.t]||0)+1;if(e.t==='turno'&&CFG.dias[s]?.t==='fer')feriados++}
-  g+=`<div class="d ${color(e)}${gana(who,s)?' gana':''}" data-p="${who}" data-d="${s}" title="${esc(tip(e))}"><b>${i}${gana(who,s)?' <span class="plus">+C</span>':''}</b><span class="l">${text(e)}${tag(s)}</span><span class="s">${text(e,true)}${tag(s,true)}</span></div>`}
+ let g=WD.map(w=>`<div class="h">${w}</div>`).join('')+'<div class="h">Semana</div>'+'<div></div>'.repeat(wd(new Date(y,m,1)));
+ for(let i=1;i<=n;i++){const day=new Date(y,m,i),s=iso(day),e=get(who,s),x=horas(who,[s]);if(gana(who,s))favor++;if(e){count[e.t]=(count[e.t]||0)+1;if(e.t==='turno'&&CFG.dias[s]?.t==='fer')feriados++}
+  g+=`<div class="d ${color(e)}${gana(who,s)?' gana':''}" data-p="${who}" data-d="${s}" title="${esc([tip(e),tipH(x)].filter(Boolean).join(' · '))}"><b>${i}${gana(who,s)?' <span class="plus">+C</span>':''}</b><span class="l">${text(e)}${tag(s)}</span><span class="s">${text(e,true)}${tag(s,true)}</span>${x.t?`<span class="hs">${hm(x.t)} h${extra(x)}</span>`:''}</div>`;
+  if(wd(day)===6||i===n){g+='<div></div>'.repeat(6-wd(day));const lun=add(day,-wd(day)),w=horas(who,[0,1,2,3,4,5,6].map(k=>iso(add(lun,k))));g+=`<div class="tsem" title="Semana del ${dm(lun)} al ${dm(add(lun,6))}"><b>${hm(w.t)} h</b>${extra(w)}</div>`}}
+ const mes=horas(who,[...Array(n)].map((_,i)=>iso(new Date(y,m,i+1))));
+ const hs=[[mes.n,'Horas normales'],[mes.m,'Horas al 50%'],[mes.c,'Horas al 100%'],[mes.t,'Total de horas del mes']].map(([v,l])=>`<div class="stat"><b>${hm(v)}</b>${l}</div>`).join('');
  const st=[[count.turno,'Días con turno'],[feriados,'Feriados trabajados'],[favor,'Compensatorio a favor'],...CFG.estados.filter(x=>x.id!=='turno'&&count[x.id]).map(x=>[count[x.id],x.nombre]),[saldo(who).s,'Saldo acumulado (a favor − tomados)']]
   .map(([v,l])=>`<div class="stat"><b>${v||0}</b>${esc(l)}</div>`).join('');
- return`<div class="card"><div class="bar"><select id="who" aria-label="Persona">${CFG.personas.map(p=>`<option value="${p.id}" ${p.id===who?'selected':''}>${esc(p.nombre)}</option>`).join('')}</select>${nav(MES[m]+' '+y)}</div><div class="stats">${st}</div><div class="cal">${g}</div>${legend()}</div>`;
+ return`<div class="card"><div class="bar">${ROL==='propio'?`<strong style="font-size:15px">${esc(CFG.personas[0]?.nombre)}</strong>`:`<select id="who" aria-label="Persona">${CFG.personas.map(p=>`<option value="${p.id}" ${p.id===who?'selected':''}>${esc(p.nombre)}</option>`).join('')}</select>`}${nav(MES[m]+' '+y)}</div><div class="stats">${hs}</div><div class="stats">${st}</div><div class="cal sem">${g}</div>${legend()}<p style="margin-top:8px;color:#667">El total de cada semana va de lunes a domingo, aunque incluya días de otro mes. El total del mes suma solo sus días.</p></div>`;
 }
 const stateChips=(sel,attr)=>CFG.estados.map(e=>`<button type="button" class="chip ${color({t:e.id})} ${sel===e.id?'sel':''}" ${attr}="${e.id}">${esc(e.nombre)}</button>`).join('')+`<button type="button" class="chip vacio ${sel===''?'sel':''}" ${attr}="">Vaciar</button>`;
-const timeFields=(o,p)=>`<label>Horario (formato 09:00${o.t==='turno'?'':', opcional'})</label>Entrada <input class="hora" id="${p}a" value="${esc(o.a)}" placeholder="09:00" maxlength="5" inputmode="numeric" autocomplete="off"> Salida <input class="hora" id="${p}b" value="${esc(o.b)}" placeholder="17:00" maxlength="5" inputmode="numeric" autocomplete="off"><label>Nota (opcional)</label><input id="${p}n" value="${esc(o.n)}" maxlength="60" style="width:100%">`;
+const timeFields=(o,p)=>(sinHoras(o.t)?'':`<label>Horario (formato 09:00${o.t==='turno'?'':', opcional'})</label>Entrada <input class="hora" id="${p}a" value="${esc(o.a)}" placeholder="09:00" maxlength="5" inputmode="numeric" autocomplete="off"> Salida <input class="hora" id="${p}b" value="${esc(o.b)}" placeholder="17:00" maxlength="5" inputmode="numeric" autocomplete="off">`)+`<label>Nota (opcional)</label><input id="${p}n" value="${esc(o.n)}" maxlength="60" style="width:100%">`;
 function dates(){const out=[];if(!F.desde||!F.hasta)return out;for(let d=date(F.desde),end=date(F.hasta);d<=end&&out.length<=366;d=add(d,1))if(F.dw.has(wd(d)))out.push(iso(d));return out}
 function vCargar(){
  const n=F.ps.size*dates().length,used=[...F.ps].reduce((a,p)=>a+dates().filter(s=>get(p,s)).length,0);
@@ -115,19 +130,32 @@ function vCargar(){
  <div class="card"><h2>Nuevo estado</h2><input id="en" placeholder="Nombre" maxlength="30"> <select id="ec" aria-label="Color">${COL.map(c=>`<option>${c}</option>`).join('')}</select> <button data-act="addest">Agregar</button></div>
  <div class="card"><h2>Nueva persona</h2><input id="pn" placeholder="Apellido" maxlength="40"> <button data-act="addper">Agregar</button></div></div></div>`;
 }
+const ROLES=[['lector','Lector (ve todo)'],['propio','Solo su información'],['admin','Administrador (edita)']];
+const rolOpts=sel=>ROLES.map(([v,n])=>`<option value="${v}" ${v===sel?'selected':''}>${n}</option>`).join('');
+const perOpts=sel=>`<option value="">Sin nombre</option>`+(CFG?.personas||[]).map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(p.nombre)}</option>`).join('');
 function vUsuarios(){
- return`<div class="cols"><div class="card"><h2>Usuarios con acceso</h2><p style="margin-bottom:8px">Solo pueden entrar los correos de esta lista. Cada persona nueva necesita su <b>código de invitación</b>: pasáselo por WhatsApp o en persona; lo usa una sola vez al ingresar.</p>${[...USERS].sort((a,b)=>a.id.localeCompare(b.id)).map(u=>`<div class="row"><span>${esc(u.id)}${u.uid?'':` <small style="color:#8a4a06">· Pendiente, código <b style="font-size:14px;letter-spacing:1px">${esc(u.codigo||'')}</b></small>`}</span><span>${u.uid?'':`<button data-newcode="${esc(u.id)}">Nuevo código</button> `}${esc(u.rol==='admin'?'Administrador':'Lector')} ${u.id===EMAIL?'(vos)':pendDel===u.id?`<button data-deluser-ok="${esc(u.id)}" style="color:#b42318">Sí, quitar</button> <button data-act="nodel">No</button>`:`<button data-deluser="${esc(u.id)}" aria-label="Quitar">×</button>`}</span></div>`).join('')}
- <label>Agregar usuario</label><input id="ue" type="email" placeholder="correo@ejemplo.com" style="min-width:240px"> <select id="ur"><option value="lector">Lector (solo ve)</option><option value="admin">Administrador (edita)</option></select> <button class="p" data-act="adduser">Agregar</button></div>
+ return`<div class="cols"><div class="card"><h2>Usuarios con acceso</h2><p style="margin-bottom:8px">Solo pueden entrar los correos de esta lista. Cada persona nueva necesita su <b>código de invitación</b>: pasáselo por WhatsApp o en persona; lo usa una sola vez al ingresar.</p>${[...USERS].sort((a,b)=>a.id.localeCompare(b.id)).map(u=>`<div class="row" style="flex-wrap:wrap"><span style="overflow-wrap:anywhere">${esc(u.id)}${u.id===EMAIL?' (vos)':''}${u.uid?'':` <small style="color:#8a4a06">· Pendiente, código <b style="font-size:14px;letter-spacing:1px">${esc(u.codigo||'')}</b></small>`}</span><span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${u.uid?'':`<button data-newcode="${esc(u.id)}">Nuevo código</button>`}<select data-uper="${esc(u.id)}" aria-label="Nombre de ${esc(u.id)}">${perOpts(u.persona)}</select>${u.id===EMAIL?'<span>Administrador</span>':`<select data-urol="${esc(u.id)}" aria-label="Rol de ${esc(u.id)}">${rolOpts(u.rol)}</select>${pendDel===u.id?`<button data-deluser-ok="${esc(u.id)}" style="color:#b42318">Sí, quitar</button><button data-act="nodel">No</button>`:`<button data-deluser="${esc(u.id)}" aria-label="Quitar">×</button>`}`}</span></div>`).join('')}
+ <label>Agregar usuario</label><input id="ue" type="email" placeholder="correo@ejemplo.com" style="min-width:240px"> <select id="up" aria-label="Nombre">${perOpts('')}</select> <select id="ur" aria-label="Rol">${rolOpts('lector')}</select> <button class="p" data-act="adduser">Agregar</button></div>
  <div class="card"><h2>Respaldo</h2><p style="margin-bottom:10px">Guarda o recupera todos los horarios y la configuración.</p><button data-act="export">Exportar respaldo</button> <button data-act="import">Importar respaldo</button><input type="file" id="imp" accept=".json,application/json" hidden></div></div>`}
 function exportar(){dl.save({filename:'respaldo-horarios.json',data:new Blob([JSON.stringify({version:1,config:CFG,meses:Object.fromEntries(Object.entries(M).map(([k,v])=>[k,{p:v}]))})],{type:'application/json'})})}
 const gen=()=>{const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';return[...crypto.getRandomValues(new Uint8Array(8))].map(x=>a[x%a.length]).join('')};
 /* escritura: una a la vez */
 async function write(fn){if(busy)return false;busy=true;try{await fn();say('Guardado');return true}catch(e){say('No se pudo guardar: '+(e.message||e.code||e));return false}finally{busy=false;render()}}
-const saveCfg=change=>write(async()=>{const c=structuredClone(CFG);change(c);await db.doc('config/app').set(c);CFG=c});
+/* Copias para quienes ven solo su información: config/publico (sin nombres) y propios/<persona>. Se escriben junto con el original. */
+const publico=c=>({estados:c.estados,dias:c.dias});
+function addCfg(b,c){b.set(db.doc('config/app'),c);b.set(db.doc('config/publico'),publico(c));for(const p of c.personas)b.set(db.doc('propios/'+p.id),{nombre:p.nombre})}
+const saveCfg=change=>write(async()=>{const c=structuredClone(CFG);change(c);const b=db.batch();addCfg(b,c);await b.commit();CFG=c});
+/* Regenera todas las copias (primera vez, personas nuevas o respaldo importado). */
+async function syncCopias(){
+ const ops=[[db.doc('config/publico'),publico(CFG)]];
+ for(const p of CFG.personas){ops.push([db.doc('propios/'+p.id),{nombre:p.nombre}]);
+  for(const m in M)ops.push([db.doc('propios/'+p.id+'/meses/'+m),{d:M[m][p.id]||{}}])}
+ for(let i=0;i<ops.length;i+=400){const b=db.batch();ops.slice(i,i+400).forEach(([r,v])=>b.set(r,v));await b.commit()}
+}
 function saveCells(ps,ds,val){return write(async()=>{for(const m of new Set(ds.map(s=>s.slice(0,7)))){const data=structuredClone(M[m]||{});
  for(const p of ps)for(const s of ds)if(s.startsWith(m)){data[p]??={};if(val)data[p][s.slice(8)]=val;else delete data[p][s.slice(8)]}
- await db.doc('meses/'+m).set({p:data});M[m]=data}})}
-function value(o){if(!o.t)return null;const a=o.a.trim(),b=o.b.trim(),n=o.n.trim();
+ const b=db.batch();b.set(db.doc('meses/'+m),{p:data});for(const p of ps)b.set(db.doc('propios/'+p+'/meses/'+m),{d:data[p]||{}});await b.commit();M[m]=data}})}
+function value(o){if(!o.t)return null;const no=sinHoras(o.t),a=no?'':o.a.trim(),b=no?'':o.b.trim(),n=o.n.trim();
  if(o.t==='turno'&&!(a&&b))throw'Completá entrada y salida.';
  if((a||b)&&!(HORA.test(a)&&HORA.test(b)))throw'Escribí las horas como 09:00.';
  return{t:o.t,...(a&&{a,b}),...(n&&{n})}}
@@ -163,29 +191,39 @@ async function excel(){try{
  const plain=e=>!e?'':e.t==='turno'?e.a+' A '+e.b:tip(e).toUpperCase();
  const rows=[['OPERADORES',...ds.map(s=>WD[wd(date(s))]+' '+dm(date(s))+'/'+s.slice(0,4))],['DÍA ESPECIAL',...ds.map(s=>CFG.dias[s]?est(CFG.dias[s].t).nombre:'')],...CFG.personas.map(p=>[p.nombre,...ds.map(s=>plain(get(p.id,s)))])];
  const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=rows[0].map(()=>({wch:18}));const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Horarios');
+ const hoja=(nombre,titulo,clave)=>{const f=[['Persona',titulo,'Horas normales','Horas al 50%','Horas al 100%','Total']];
+  for(const p of CFG.personas){const g=new Map();for(const s of ds){const k=clave(s);if(!g.has(k))g.set(k,[]);g.get(k).push(s)}
+   for(const[k,l]of g){const x=horas(p.id,l);if(x.t)f.push([p.nombre,k,...[x.n,x.m,x.c,x.t].map(v=>Math.round(v/60*100)/100)])}}
+  const h=XLSX.utils.aoa_to_sheet(f);h['!cols']=f[0].map(()=>({wch:18}));XLSX.utils.book_append_sheet(wb,h,nombre)};
+ const full=s=>dm(date(s))+'/'+s.slice(0,4);
+ hoja('Horas por día','Fecha',full);
+ hoja('Horas por semana','Semana que empieza',s=>full(iso(add(date(s),-wd(date(s))))));
+ hoja('Horas por mes','Mes',s=>MES[+s.slice(5,7)-1]+' '+s.slice(0,4));
  await dl.save({filename:'Horarios del area.xlsx',data:new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})])});
 }catch(e){say('No se descargó el archivo')}}
 
 document.addEventListener('input',e=>{const t=e.target;if(t.classList.contains('hora')){let d=t.value.replace(/\D/g,'').slice(0,4);const del=(e.inputType||'').startsWith('delete');if(d.length===1&&+d>2&&!del)d='0'+d;t.value=d.length>2?d.slice(0,2)+':'+d.slice(2):(d.length===2&&!del?d+':':d)}const i=t.id,v=t.value;
  if(i[0]==='f'&&i.length===2)F[i[1]]=v;if(i[0]==='e'&&i.length===2&&E)E[i[1]]=v});
-document.addEventListener('change',async e=>{const i=e.target.id;if(i==='imp'){const f=e.target.files[0];e.target.value='';if(!f)return;try{const D=JSON.parse(await f.text());if(!D.config||!D.meses)throw 0;E={conf:'import',data:D};drawDlg();$('#dlg').showModal()}catch(x){say('El archivo no es un respaldo válido.')}return}if(i==='who'){who=e.target.value;render()}if(i==='desde'||i==='hasta'){F[i]=e.target.value;render()}});
+document.addEventListener('change',async e=>{const i=e.target.id;if(i==='imp'){const f=e.target.files[0];e.target.value='';if(!f)return;try{const D=JSON.parse(await f.text());if(!D.config||!D.meses)throw 0;E={conf:'import',data:D};drawDlg();$('#dlg').showModal()}catch(x){say('El archivo no es un respaldo válido.')}return}const{uper,urol}=e.target.dataset,mail=uper||urol;
+ if(mail){const u=USERS.find(x=>x.id===mail),v=e.target.value,rol=urol?v:u?.rol,persona=uper?v:u?.persona;
+  if(rol==='propio'&&!persona){say(urol?'Primero elegí el nombre de esa persona.':'"Solo su información" necesita un nombre. Cambiá antes el rol.');return render()}
+  write(()=>db.doc('usuarios/'+mail).update(urol?{rol:v}:{persona:v}));return}
+ if(i==='who'){who=e.target.value;render()}if(i==='desde'||i==='hasta'){F[i]=e.target.value;render()}});
 document.addEventListener('click',async ev=>{
- const el=ev.target.closest('button,[data-d],[data-hl]');if(!el||(!CFG&&!owner&&el.dataset.act!=='salir'))return;const d=el.dataset,toggle=(s,v)=>s.has(v)?s.delete(v):s.add(v);
- if(d.hl){HL.has(d.hl)?HL.delete(d.hl):HL.add(d.hl);render()}
- else if(d.tab){tab=d.tab;render()}
+ const el=ev.target.closest('button,[data-d]');if(!el||(!CFG&&!owner&&el.dataset.act!=='salir'))return;const d=el.dataset,toggle=(s,v)=>s.has(v)?s.delete(v):s.add(v);
+ if(d.tab){tab=d.tab;render()}
  else if(d.modo){modo=d.modo;render()}
  else if(d.per){toggle(F.ps,d.per);render()}
  else if(d.dw){toggle(F.dw,+d.dw);render()}
  else if('st'in d){F.t=d.st;render()}
  else if('est'in d){E.t=d.est;drawDlg()}
- else if(d.newcode){const u=USERS.find(x=>x.id===d.newcode);write(()=>db.doc('usuarios/'+d.newcode).set({rol:u?.rol||'lector',codigo:gen()}))}
+ else if(d.newcode)write(()=>db.doc('usuarios/'+d.newcode).update({codigo:gen()}));
  else if(d.deluser){pendDel=d.deluser;render()}
  else if(d.deluserOk){const e=d.deluserOk;pendDel=null;write(()=>db.doc('usuarios/'+e).delete())}
  else if(d.deldia)saveCfg(c=>delete c.dias[d.deldia]);
  else if(d.p&&d.d){if(!owner)return;const c=get(d.p,d.d);E={p:d.p,d:d.d,t:c?.t??'turno',a:c?.a??'',b:c?.b??'',n:c?.n??''};drawDlg();$('#dlg').showModal()}
  else if(d.act){const a=d.act;
   if(a==='prev'||a==='next'){const k=a==='prev'?-1:1;ref=tab==='todos'&&modo==='semana'?add(ref,7*k):new Date(ref.getFullYear(),ref.getMonth()+k,1);render()}
-  else if(a==='nohl'){HL.clear();render()}
   else if(a==='hoy'){ref=new Date();render()}
   else if(a==='excel')excel();
   else if(a==='img'||a==='pdf')capture(a);
@@ -196,8 +234,9 @@ document.addEventListener('click',async ev=>{
   else if(a==='nodel'){pendDel=null;render()}
   else if(a==='export')exportar();
   else if(a==='import')$('#imp').click();
-  else if(a==='import-ok'){const D=E.data;if(await write(async()=>{await db.doc('config/app').set(D.config);for(const[k,v]of Object.entries(D.meses))await db.doc('meses/'+k).set({p:v.p||{}})}))$('#dlg').close()}
-  else if(a==='adduser'){const e=$('#ue').value.trim().toLowerCase();if(!/^\S+@\S+\.\S+$/.test(e))return say('Escribí un correo válido.');if(USERS.some(x=>x.id===e))return say('Ese correo ya está en la lista.');write(()=>db.doc('usuarios/'+e).set({rol:$('#ur').value,codigo:gen()}))}
+  else if(a==='import-ok'){const D=E.data;if(await write(async()=>{const b=db.batch();addCfg(b,D.config);await b.commit();for(const[k,v]of Object.entries(D.meses))await db.doc('meses/'+k).set({p:v.p||{}});
+   CFG=structuredClone(D.config);for(const[k,v]of Object.entries(D.meses))M[k]=structuredClone(v.p||{});await syncCopias()}))$('#dlg').close()}
+  else if(a==='adduser'){const e=$('#ue').value.trim().toLowerCase();if(!/^\S+@\S+\.\S+$/.test(e))return say('Escribí un correo válido.');if(USERS.some(x=>x.id===e))return say('Ese correo ya está en la lista.');const rol=$('#ur').value,persona=$('#up').value;if(rol==='propio'&&!persona)return say('Elegí el nombre de esa persona.');write(()=>db.doc('usuarios/'+e).set({rol,codigo:gen(),...(persona&&{persona})}))}
   else if(a==='borrar'){E.conf='one';drawDlg()}
   else if(a==='volver'){E.conf=null;drawDlg()}
   else if(a==='borrar-ok'){if(await saveCells([E.p],[E.d],null))$('#dlg').close()}
@@ -236,16 +275,26 @@ document.addEventListener('click',async ev=>{
   $('#cok').onclick=async()=>{const code=$('#cc').value.trim().toUpperCase();if(!code)return claim(u,mail,'Escribí el código.');
    try{await db.doc('usuarios/'+mail).update({uid:u.uid,intento:code})}catch(e){return claim(u,mail,e&&e.code==='unavailable'?'Sin conexión.':'Código incorrecto, o tu correo no está en la lista.')}handle(auth.currentUser||u)}};
  const handle=async u=>{
-  UNS.forEach(f=>f());UNS=[];ready={c:false,m:false};CFG=null;M={};USERS=[];owner=false;EMAIL='';
+  UNS.forEach(f=>f());UNS=[];ready={c:false,m:false};CFG=null;M={};USERS=[];owner=false;EMAIL='';ROL='';PID='';who=null;tab='todos';syncDone=false;
   if(!u)return login();
-  const mail=(u.email||'').toLowerCase();let rol=null;
-  const leer=async()=>{try{const s=await db.doc('usuarios/'+mail).get();if(s.exists&&s.data().uid===u.uid)rol=s.data().rol}catch(e){}};
+  const mail=(u.email||'').toLowerCase();let rol=null,persona='';
+  const leer=async()=>{try{const s=await db.doc('usuarios/'+mail).get();if(s.exists&&s.data().uid===u.uid){rol=s.data().rol;persona=s.data().persona||''}}catch(e){}};
   await leer();
   if(!rol&&u.emailVerified){try{await db.doc('usuarios/'+mail).update({uid:u.uid})}catch(e){}await leer()}
   if(!rol)return claim(u,mail);
-  EMAIL=mail;owner=rol==='admin';
+  EMAIL=mail;owner=rol==='admin';ROL=rol;PID=persona;
+  if(rol==='propio'&&!persona){show('Tu cuenta todavía no tiene un nombre asignado. Avisale al administrador.<p style="margin-top:12px"><button id="cout">Salir</button></p>');$('#cout').onclick=()=>auth.signOut();return}
   const bad=()=>show('No se pudieron leer los horarios. Probá recargar la página.');
-  const timer=setTimeout(bad,15000),done=()=>{if(ready.c&&ready.m){clearTimeout(timer);render()}};
+  let timer=setTimeout(bad,15000);
+  const done=()=>{if(ready.c&&ready.m){clearTimeout(timer);render();
+   if(owner&&CFG&&!syncDone){syncDone=true;syncCopias().catch(()=>say('No se pudieron preparar las copias. ¿Publicaste las reglas nuevas?'))}}};
+  if(rol==='propio'){
+   /* solo se leen las copias propias */
+   let pub=null,nom=null;const armar=()=>{ready.c=pub!==null&&nom!==null;CFG=ready.c&&pub?{estados:pub.estados,dias:pub.dias,personas:[{id:persona,nombre:nom}]}:null;done()};
+   UNS.push(db.doc('config/publico').onSnapshot(s=>{pub=s.exists?structuredClone(s.data()):false;armar()},bad));
+   UNS.push(db.doc('propios/'+persona).onSnapshot(s=>{nom=s.exists?s.data().nombre:'';armar()},bad));
+   UNS.push(db.collection('propios/'+persona+'/meses').onSnapshot(q=>{M={};q.docs.forEach(x=>M[x.id]={[persona]:structuredClone(x.data().d||{})});ready.m=true;done()},bad));
+   return}
   UNS.push(db.doc('config/app').onSnapshot(s=>{CFG=s.exists?structuredClone(s.data()):null;ready.c=true;done()},bad));
   UNS.push(db.collection('meses').onSnapshot(q=>{M={};q.docs.forEach(x=>M[x.id]=structuredClone(x.data().p||{}));ready.m=true;done()},bad));
   if(owner)UNS.push(db.collection('usuarios').onSnapshot(q=>{USERS=q.docs.map(x=>({id:x.id,...x.data()}));if(tab==='usuarios')render()},()=>{}));
