@@ -55,7 +55,7 @@ const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+Stri
 const date=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
 const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n),wd=d=>(d.getDay()+6)%7,dm=d=>iso(d).slice(8)+'/'+iso(d).slice(5,7);
 const HORA=/^([01]\d|2[0-3]):[0-5]\d$/;
-let auth,EMAIL='',USERS=[],UNS=[],pendDel=null,db,dl,owner=false,ROL='',PID='',syncDone=false,SEL=new Set(),CFG=null,M={},ready={c:false,m:false},busy=false;
+let auth,EMAIL='',USERS=[],UNS=[],pendDel=null,db,dl,owner=false,ROL='',PID='',syncDone=false,SEL=new Set(),EP=null,CFG=null,M={},ready={c:false,m:false},busy=false;
 let tab='todos',modo='semana',ref=new Date(),who=null;
 let F={ps:new Set(),desde:iso(new Date()),hasta:iso(new Date()),dw:new Set([0,1,2,3,4]),t:'turno',a:'09:00',b:'17:00',n:''};
 function say(t){const m=$('#msg');m.textContent=t;m.style.display='block';clearTimeout(say.x);say.x=setTimeout(()=>m.style.display='none',4000)}
@@ -122,6 +122,20 @@ function vPersona(){
 const stateChips=(sel,attr)=>CFG.estados.map(e=>`<button type="button" class="chip ${color({t:e.id})} ${sel===e.id?'sel':''}" ${attr}="${e.id}">${esc(e.nombre)}</button>`).join('')+`<button type="button" class="chip vacio ${sel===''?'sel':''}" ${attr}="">Vaciar</button>`;
 const timeFields=(o,p)=>(sinHoras(o.t)?'':`<label>Horario (formato 09:00${o.t==='turno'?'':', opcional'})</label>Entrada <input class="hora" id="${p}a" value="${esc(o.a)}" placeholder="09:00" maxlength="5" inputmode="numeric" autocomplete="off"> Salida <input class="hora" id="${p}b" value="${esc(o.b)}" placeholder="17:00" maxlength="5" inputmode="numeric" autocomplete="off">`)+`<label>Nota (opcional)</label><input id="${p}n" value="${esc(o.n)}" maxlength="60" style="width:100%">`;
 function dates(){const out=[];if(!F.desde||!F.hasta)return out;for(let d=date(F.desde),end=date(F.hasta);d<=end&&out.length<=366;d=add(d,1))if(F.dw.has(wd(d)))out.push(iso(d));return out}
+function cardPersonas(){
+ const fila=p=>EP?.id===p.id
+  ?`<div class="row"><input id="rn" value="${esc(EP.v)}" maxlength="40" aria-label="Nuevo nombre" style="flex:1;min-width:0"><span><button class="p" data-act="ren-ok">Guardar</button> <button data-act="ren-no">Cancelar</button></span></div>`
+  :`<div class="row"><span>${esc(p.nombre)}</span><span><button data-ren="${p.id}">Editar</button> <button data-delper="${p.id}" style="color:#b42318">Quitar</button></span></div>`;
+ return`<div class="card"><h2>Personas</h2>${CFG.personas.map(fila).join('')}
+ <label>Agregar persona</label><input id="pn" placeholder="Apellido" maxlength="40"> <button data-act="addper">Agregar</button>
+ ${CFG.bajas?.length?`<label>Quitadas (sus horarios se conservan)</label>${CFG.bajas.map(p=>`<div class="row"><span style="color:#667">${esc(p.nombre)}</span><button data-volver="${p.id}">Reincorporar</button></div>`).join('')}`:''}</div>`;
+}
+const repetido=(n,id)=>[...CFG.personas,...(CFG.bajas||[])].some(p=>p.id!==id&&p.nombre.toLowerCase()===n.toLowerCase());
+async function renombrar(){const n=EP.v.trim(),id=EP.id;if(!n)return say('Poné un apellido.');if(repetido(n,id))return say('Ya hay una persona con ese nombre (puede estar en "Quitadas").');
+ if(await saveCfg(c=>{c.personas.find(p=>p.id===id).nombre=n})){EP=null;render()}}
+/* Quitar: sale de las listas y se desvincula su cuenta. Los horarios no se borran. */
+function quitar(id){return write(async()=>{const c=structuredClone(CFG),p=c.personas.find(x=>x.id===id);c.personas=c.personas.filter(x=>x.id!==id);c.bajas=[...(c.bajas||[]),p];
+ const b=db.batch();addCfg(b,c);for(const u of USERS.filter(u=>u.persona===id))b.update(db.doc('usuarios/'+u.id),{persona:''});await b.commit();CFG=c;F.ps.delete(id);SEL.delete(id)})}
 function vCargar(){
  const n=F.ps.size*dates().length,used=[...F.ps].reduce((a,p)=>a+dates().filter(s=>get(p,s)).length,0);
  return`<div class="cols"><div class="card"><h2>Cargar horarios</h2><label>1. Personas</label>${CFG.personas.map(p=>`<button class="chip ${F.ps.has(p.id)?'sel azul':'gris'}" data-per="${p.id}">${esc(p.nombre)}</button>`).join('')}<button class="chip vacio" data-act="todas">Todas / ninguna</button>
@@ -133,7 +147,7 @@ function vCargar(){
  <div><div class="card"><h2>Días especiales</h2><p>Valen para todas las personas.</p>${Object.keys(CFG.dias).sort().map(s=>`<div class="row"><span>${dm(date(s))}/${s.slice(0,4)} ${esc(CFG.dias[s].n||'')}</span><span><span class="tag ${color({t:CFG.dias[s].t})}">${esc(est(CFG.dias[s].t).nombre)}</span> <button data-deldia="${s}" aria-label="Quitar">×</button></span></div>`).join('')}
  <label>Agregar fecha</label><input type="date" id="dd"> <select id="dt"><option value="fer">Feriado</option><option value="nolab">Día no laborable</option><option value="asu">Asueto</option></select> <input id="dn" placeholder="Descripción" maxlength="60"> <button data-act="adddia">Agregar</button></div>
  <div class="card"><h2>Nuevo estado</h2><input id="en" placeholder="Nombre" maxlength="30"> <select id="ec" aria-label="Color">${COL.map(c=>`<option>${c}</option>`).join('')}</select> <button data-act="addest">Agregar</button></div>
- <div class="card"><h2>Nueva persona</h2><input id="pn" placeholder="Apellido" maxlength="40"> <button data-act="addper">Agregar</button></div></div></div>`;
+ ${cardPersonas()}</div></div>`;
 }
 const ROLES=[['lector','Lector (ve todo)'],['propio','Solo su información'],['admin','Administrador (edita)']];
 const rolOpts=sel=>ROLES.map(([v,n])=>`<option value="${v}" ${v===sel?'selected':''}>${n}</option>`).join('');
@@ -166,6 +180,8 @@ function value(o){if(!o.t)return null;const no=sinHoras(o.t),a=no?'':o.a.trim(),
  return{t:o.t,...(a&&{a,b}),...(n&&{n})}}
 let E=null;
 function drawDlg(){
+ if(E.conf==='per'){const p=CFG.personas.find(x=>x.id===E.p),us=USERS.filter(u=>u.persona===E.p);
+  $('#dlg').innerHTML=`<h2>¿Quitar a ${esc(p.nombre)}?</h2><p style="margin:12px 0">Deja de aparecer en las grillas, la carga y el Excel. Sus horarios se conservan y podés reincorporarla cuando quieras.${us.length?` Se desvincula la cuenta <b>${us.map(u=>esc(u.id)).join(', ')}</b>.`:''}</p><div style="text-align:right"><button data-act="cerrar">Cancelar</button> <button class="p" style="background:#b42318;border-color:#b42318" data-act="quitar-ok">Sí, quitar</button></div>`;return}
  if(E.conf==='import'){$('#dlg').innerHTML=`<h2>¿Importar respaldo?</h2><p style="margin:12px 0">Se reemplazan la configuración y los horarios de los <b>${Object.keys(E.data.meses).length}</b> meses del archivo. Los meses que no estén en el archivo se mantienen.</p><div style="text-align:right"><button data-act="cerrar">Cancelar</button> <button class="p" data-act="import-ok">Sí, importar</button></div>`;return}
  if(E.conf){const bulk=E.conf==='bulk',n=F.ps.size*dates().length,pp=CFG.personas.find(x=>x.id===E.p);
   $('#dlg').innerHTML=`<h2>¿Confirmás que querés borrar?</h2><p style="margin:12px 0">${bulk?`Se van a vaciar <b>${n}</b> ${n===1?'carga':'cargas'} (se pierden los horarios o estados que tengan).`:`Se borra lo cargado para <b>${esc(pp.nombre)}</b> el <b>${dm(date(E.d))}/${E.d.slice(0,4)}</b>.`} Esta acción no se puede deshacer.</p><div style="text-align:right"><button data-act="${bulk?'cerrar':'volver'}">Cancelar</button> <button class="p" style="background:#b42318;border-color:#b42318" data-act="${bulk?'vaciar-ok':'borrar-ok'}">Sí, borrar</button></div>`;return}
@@ -209,16 +225,21 @@ async function excel(){try{
 }catch(e){say('No se descargó el archivo')}}
 
 document.addEventListener('input',e=>{const t=e.target;if(t.classList.contains('hora')){let d=t.value.replace(/\D/g,'').slice(0,4);const del=(e.inputType||'').startsWith('delete');if(d.length===1&&+d>2&&!del)d='0'+d;t.value=d.length>2?d.slice(0,2)+':'+d.slice(2):(d.length===2&&!del?d+':':d)}const i=t.id,v=t.value;
+ if(i==='rn'&&EP)EP.v=v;
  if(i[0]==='f'&&i.length===2)F[i[1]]=v;if(i[0]==='e'&&i.length===2&&E)E[i[1]]=v});
 document.addEventListener('change',async e=>{const i=e.target.id;if(i==='imp'){const f=e.target.files[0];e.target.value='';if(!f)return;try{const D=JSON.parse(await f.text());if(!D.config||!D.meses)throw 0;E={conf:'import',data:D};drawDlg();$('#dlg').showModal()}catch(x){say('El archivo no es un respaldo válido.')}return}const{uper,urol}=e.target.dataset,mail=uper||urol;
  if(mail){const u=USERS.find(x=>x.id===mail),v=e.target.value,rol=urol?v:u?.rol,persona=uper?v:u?.persona;
   if(rol==='propio'&&!persona){say(urol?'Primero elegí el nombre de esa persona.':'"Solo su información" necesita un nombre. Cambiá antes el rol.');return render()}
   write(()=>db.doc('usuarios/'+mail).update(urol?{rol:v}:{persona:v}));return}
  if(i==='who'){who=e.target.value;render()}if(i==='desde'||i==='hasta'){F[i]=e.target.value;render()}});
-document.addEventListener('keydown',e=>{const id=e.target.dataset?.sel;if(!id||(e.key!=='Enter'&&e.key!==' '))return;e.preventDefault();SEL.has(id)?SEL.delete(id):SEL.add(id);render();$(`[data-sel="${id}"]`)?.focus()});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='rn'){e.preventDefault();return renombrar()}
+ const id=e.target.dataset?.sel;if(!id||(e.key!=='Enter'&&e.key!==' '))return;e.preventDefault();SEL.has(id)?SEL.delete(id):SEL.add(id);render();$(`[data-sel="${id}"]`)?.focus()});
 document.addEventListener('click',async ev=>{
  const el=ev.target.closest('button,[data-d],[data-sel]');if(!el||(!CFG&&!owner&&el.dataset.act!=='salir'))return;const d=el.dataset,toggle=(s,v)=>s.has(v)?s.delete(v):s.add(v);
- if(d.sel){toggle(SEL,d.sel);render()}
+ if(d.ren){EP={id:d.ren,v:CFG.personas.find(p=>p.id===d.ren).nombre};render();$('#rn')?.focus()}
+ else if(d.delper){E={conf:'per',p:d.delper};drawDlg();$('#dlg').showModal()}
+ else if(d.volver){if(await saveCfg(c=>{const p=c.bajas.find(x=>x.id===d.volver);c.bajas=c.bajas.filter(x=>x!==p);c.personas.push(p)})){await write(syncCopias)}}
+ else if(d.sel){toggle(SEL,d.sel);render()}
  else if(d.tab){tab=d.tab;render()}
  else if(d.modo){modo=d.modo;render()}
  else if(d.per){toggle(F.ps,d.per);render()}
@@ -232,6 +253,9 @@ document.addEventListener('click',async ev=>{
  else if(d.p&&d.d){if(!owner)return;const c=get(d.p,d.d);E={p:d.p,d:d.d,t:c?.t??'turno',a:c?.a??'',b:c?.b??'',n:c?.n??''};drawDlg();$('#dlg').showModal()}
  else if(d.act){const a=d.act;
   if(a==='prev'||a==='next'){const k=a==='prev'?-1:1;ref=tab==='todos'&&modo==='semana'?add(ref,7*k):new Date(ref.getFullYear(),ref.getMonth()+k,1);render()}
+  else if(a==='ren-ok')renombrar();
+  else if(a==='ren-no'){EP=null;render()}
+  else if(a==='quitar-ok'){if(await quitar(E.p))$('#dlg').close()}
   else if(a==='nosel'){SEL.clear();render()}
   else if(a==='hoy'){ref=new Date();render()}
   else if(a==='excel')excel();
@@ -253,7 +277,7 @@ document.addEventListener('click',async ev=>{
   else if(a==='guardar'){if(!F.t){E={conf:'bulk'};drawDlg();$('#dlg').showModal();return}let v;try{v=value(F)}catch(m){return say(m)}if(await saveCells([...F.ps],dates(),v)){F.ps.clear();render()}}
   else if(a==='adddia'){const f=$('#dd').value,t=$('#dt').value,n=$('#dn').value.trim();if(!f)return say('Elegí la fecha.');saveCfg(c=>c.dias[f]={t,n})}
   else if(a==='addest'){const n=$('#en').value.trim(),col=$('#ec').value;if(!n)return say('Poné un nombre.');saveCfg(c=>c.estados.push({id:'x'+Date.now().toString(36),nombre:n,corto:n.slice(0,2).toUpperCase(),color:col}))}
-  else if(a==='addper'){const n=$('#pn').value.trim();if(!n)return say('Poné un apellido.');saveCfg(c=>c.personas.push({id:'p'+Date.now().toString(36),nombre:n}))}
+  else if(a==='addper'){const n=$('#pn').value.trim();if(!n)return say('Poné un apellido.');if(repetido(n))return say('Ya hay una persona con ese nombre (puede estar en "Quitadas").');saveCfg(c=>c.personas.push({id:'p'+Date.now().toString(36),nombre:n}))}
  }
 });
 (async()=>{
@@ -284,7 +308,7 @@ document.addEventListener('click',async ev=>{
   $('#cok').onclick=async()=>{const code=$('#cc').value.trim().toUpperCase();if(!code)return claim(u,mail,'Escribí el código.');
    try{await db.doc('usuarios/'+mail).update({uid:u.uid,intento:code})}catch(e){return claim(u,mail,e&&e.code==='unavailable'?'Sin conexión.':'Código incorrecto, o tu correo no está en la lista.')}handle(auth.currentUser||u)}};
  const handle=async u=>{
-  UNS.forEach(f=>f());UNS=[];ready={c:false,m:false};CFG=null;M={};USERS=[];owner=false;EMAIL='';ROL='';PID='';who=null;tab='todos';syncDone=false;SEL.clear();
+  UNS.forEach(f=>f());UNS=[];ready={c:false,m:false};CFG=null;M={};USERS=[];owner=false;EMAIL='';ROL='';PID='';who=null;tab='todos';syncDone=false;SEL.clear();EP=null;
   if(!u)return login();
   const mail=(u.email||'').toLowerCase();let rol=null,persona='';
   const leer=async()=>{try{const s=await db.doc('usuarios/'+mail).get();if(s.exists&&s.data().uid===u.uid){rol=s.data().rol;persona=s.data().persona||''}}catch(e){}};
