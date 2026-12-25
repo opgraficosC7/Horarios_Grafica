@@ -38,6 +38,11 @@ dialog{border:0;border-radius:12px;padding:18px;width:min(480px,94vw);margin:aut
 .cal.sem{grid-template-columns:repeat(8,minmax(0,1fr))}.hs{display:block;font-size:11px;margin-top:3px;line-height:1.35}.h50,.h100{display:block;font-weight:600}.h50{color:#8a4a06}.h100{color:#8c1d1d}
 .tsem{border:1px solid #98a2b3;border-radius:8px;padding:6px;text-align:center;overflow:hidden}.tsem b{display:block}
 @media(max-width:600px){.hs,.tsem{font-size:9px}.tsem{padding:3px 1px}}
+td[data-sel]{cursor:pointer;user-select:none;padding:0 6px}
+.marcada td:not(.n){outline:2px solid #2563eb;outline-offset:0}
+.fila.marcada td.n{background:#1f4e8c;color:#fff}
+.atenuada td:not(.n){opacity:.35}.atenuada td.n{color:#a3abb8}
+@media(hover:hover){.fila:hover td:not(.n){outline:2px solid #2563eb}.fila:hover td.n{background:#cfe8ff;color:#173a69}.fila.marcada:hover td.n{background:#1f4e8c;color:#fff}.atenuada:hover td:not(.n){opacity:1}}
 </style></head><body>
 <div class="top"><h1>Horarios del área</h1><div id="tabs"></div></div>
 <div id="main"><div class="card">Cargando…</div></div>
@@ -50,13 +55,13 @@ const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+Stri
 const date=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
 const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n),wd=d=>(d.getDay()+6)%7,dm=d=>iso(d).slice(8)+'/'+iso(d).slice(5,7);
 const HORA=/^([01]\d|2[0-3]):[0-5]\d$/;
-let auth,EMAIL='',USERS=[],UNS=[],pendDel=null,db,dl,owner=false,ROL='',PID='',syncDone=false,CFG=null,M={},ready={c:false,m:false},busy=false;
+let auth,EMAIL='',USERS=[],UNS=[],pendDel=null,db,dl,owner=false,ROL='',PID='',syncDone=false,SEL=new Set(),CFG=null,M={},ready={c:false,m:false},busy=false;
 let tab='todos',modo='semana',ref=new Date(),who=null;
 let F={ps:new Set(),desde:iso(new Date()),hasta:iso(new Date()),dw:new Set([0,1,2,3,4]),t:'turno',a:'09:00',b:'17:00',n:''};
 function say(t){const m=$('#msg');m.textContent=t;m.style.display='block';clearTimeout(say.x);say.x=setTimeout(()=>m.style.display='none',4000)}
 const est=id=>CFG.estados.find(e=>e.id===id)||{nombre:id,corto:'?',color:'gris'};
-/* Franco y compensatorio no llevan horario. */
-const sinHoras=t=>t==='comp'||/franco|compensatorio/i.test(est(t).nombre);
+/* Franco, compensatorio y vacaciones no llevan horario. */
+const sinHoras=t=>t==='comp'||/franco|compensatorio|vacacion/i.test(est(t).nombre);
 /* Si quedó un horario cargado de antes en esos estados, no se muestra ni se cuenta. */
 const get=(p,s)=>{const e=M[s.slice(0,7)]?.[p]?.[s.slice(8)];if(!e||!sinHoras(e.t))return e;const{a,b,...r}=e;return r};
 const color=e=>e?(COL.includes(est(e.t).color)?est(e.t).color:'gris'):'vacio';
@@ -70,7 +75,7 @@ const saldo=p=>{let f=0,t=0;for(const m in M)for(const d in M[m][p]||{}){const s
    Cuenta cualquier estado con horario; un turno que cruza la medianoche pertenece al día en que empieza. */
 const mins=e=>{if(!e?.a||!e.b)return 0;const m=t=>+t.slice(0,2)*60+ +t.slice(3),d=m(e.b)-m(e.a);return d<0?d+1440:d};
 const horas=(p,ds)=>{const h={n:0,m:0,c:0,t:0};for(const s of ds){const d=mins(get(p,s));h.t+=d;if(wd(date(s))>=5||CFG.dias[s]?.t==='fer')h.c+=d;else{h.n+=Math.min(d,480);h.m+=Math.max(0,d-480)}}return h};
-const hm=m=>Math.floor(m/60)+(m%60?':'+String(m%60).padStart(2,'0'):'');
+const hm=m=>String(Math.round(m/60*100)/100).replace('.',',');
 const extra=h=>(h.m?`<span class="h50">${hm(h.m)} al 50%</span>`:'')+(h.c?`<span class="h100">${hm(h.c)} al 100%</span>`:'');
 const tipH=h=>h.t?[hm(h.t)+' h',h.m?hm(h.m)+' h al 50%':'',h.c?hm(h.c)+' h al 100%':''].filter(Boolean).join(' · '):'';
 const tag=(s,short)=>{const x=CFG.dias[s];if(!x)return'';const t=est(x.t);return`<small class="tag ${color({t:x.t})}" title="${esc(t.nombre+(x.n?': '+x.n:''))}">${esc(short?t.corto:t.nombre)}</small>`};
@@ -98,8 +103,8 @@ function vTodos(){
  else{const n=new Date(ref.getFullYear(),ref.getMonth()+1,0).getDate();days=[...Array(n)].map((_,i)=>new Date(ref.getFullYear(),ref.getMonth(),i+1));label=MES[ref.getMonth()]+' '+ref.getFullYear()}
  const short=modo==='mes';
  let h='<tr><th>Persona</th>'+days.map(d=>`<th>${short?WD[wd(d)][0]+'<br>'+d.getDate():WD[wd(d)]+' '+dm(d)}${tag(iso(d),short)}</th>`).join('')+'<th class="x">A<br>favor</th><th class="x">Toma-<br>dos</th><th class="x">Saldo*</th><th class="x">Horas<br>norm.</th><th class="x">Al<br>50%</th><th class="x">Al<br>100%</th><th class="x">Total<br>horas</th></tr>';
- h+=CFG.personas.map(p=>`<tr><td class="n">${esc(p.nombre)}</td>`+days.map(d=>{const s=iso(d),e=get(p.id,s),g=gana(p.id,s);return`<td class="${color(e)}${g?' gana':''}" title="${esc([tip(e),tipH(horas(p.id,[s])),g?'Compensatorio a favor':''].filter(Boolean).join(' · '))}" data-p="${p.id}" data-d="${s}">${text(e,short)}${g&&!short?' <b class="plus">+C</b>':''}</td>`}).join('')+(()=>{const r=tot(p.id,days.map(iso)),sd=saldo(p.id);return`<td class="vacio x">${r.f}</td><td class="vacio x">${r.t}</td><td class="vacio x"><b>${sd.s>0?'+':''}${sd.s}</b></td>`+(()=>{const x=horas(p.id,days.map(iso));return[x.n,x.m,x.c,x.t].map(v=>`<td class="vacio x">${hm(v)}</td>`).join('')})()})()+'</tr>').join('');
- return`<div class="card"><div class="bar">${nav(label)}<div><button data-modo="semana" class="${short?'':'on'}">Semana</button> <button data-modo="mes" class="${short?'on':''}">Mes</button></div></div><div class="scroll"><table class="${short?'mes':''}">${h}</table></div>${legend()}<p style="margin-top:8px;color:#667">A favor y Tomados: del período que se ve. *Saldo: a favor menos tomados, acumulado de todo lo cargado.</p></div>`;
+ h+=CFG.personas.map(p=>`<tr class="fila${SEL.has(p.id)?' marcada':SEL.size?' atenuada':''}"><td class="n" data-sel="${p.id}" role="button" tabindex="0" aria-pressed="${SEL.has(p.id)}" title="Tocá para resaltar o quitar el resaltado">${esc(p.nombre)}</td>`+days.map(d=>{const s=iso(d),e=get(p.id,s),g=gana(p.id,s);return`<td class="${color(e)}${g?' gana':''}" title="${esc([tip(e),tipH(horas(p.id,[s])),g?'Compensatorio a favor':''].filter(Boolean).join(' · '))}" data-p="${p.id}" data-d="${s}">${text(e,short)}${g&&!short?' <b class="plus">+C</b>':''}</td>`}).join('')+(()=>{const r=tot(p.id,days.map(iso)),sd=saldo(p.id);return`<td class="vacio x">${r.f}</td><td class="vacio x">${r.t}</td><td class="vacio x"><b>${sd.s>0?'+':''}${sd.s}</b></td>`+(()=>{const x=horas(p.id,days.map(iso));return[x.n,x.m,x.c,x.t].map(v=>`<td class="vacio x">${hm(v)}</td>`).join('')})()})()+'</tr>').join('');
+ return`<div class="card"><div class="bar">${nav(label)}<div>${SEL.size?'<button data-act="nosel">Quitar resaltado</button> ':''}<button data-modo="semana" class="${short?'':'on'}">Semana</button> <button data-modo="mes" class="${short?'on':''}">Mes</button></div></div><div class="scroll"><table class="${short?'mes':''}">${h}</table></div>${legend()}<p style="margin-top:8px;color:#667">A favor y Tomados: del período que se ve. *Saldo: a favor menos tomados, acumulado de todo lo cargado.</p></div>`;
 }
 function vPersona(){
  if(!CFG.personas.some(p=>p.id===who))who=CFG.personas[0]?.id;
@@ -178,7 +183,8 @@ async function capture(kind){try{
   doc.querySelectorAll('.scroll').forEach(x=>{x.style.maxHeight='none';x.style.overflow='visible'});
   doc.querySelectorAll('.vacio').forEach(x=>{x.style.setProperty('box-shadow','none','important');x.style.border='1px solid #e3e6eb'});
   doc.querySelectorAll('.gana').forEach(x=>{x.style.setProperty('box-shadow','none','important');x.style.border='2px solid #e8590c'});
-  doc.querySelectorAll('th,td').forEach(x=>x.style.position='static')}});
+  doc.querySelectorAll('th,td').forEach(x=>x.style.position='static');
+  doc.querySelectorAll('.fila td').forEach(x=>x.style.outline='none')}});
  const name=('Horarios '+($('.bar b')?.textContent||'')).replace(/\//g,'-').replace(/[^\p{L}\p{N} ._-]/gu,'').trim();
  if(kind==='pdf'){const P=new window.jspdf.jsPDF({orientation:'landscape',unit:'pt',format:'a4'}),W=P.internal.pageSize.getWidth(),H=P.internal.pageSize.getHeight(),k=Math.min((W-40)/cv.width,(H-40)/cv.height),w=cv.width*k,h=cv.height*k;
   P.addImage(cv.toDataURL('image/jpeg',.92),'JPEG',(W-w)/2,20,w,h);await dl.save({filename:name+'.pdf',data:P.output('blob')})}
@@ -209,9 +215,11 @@ document.addEventListener('change',async e=>{const i=e.target.id;if(i==='imp'){c
   if(rol==='propio'&&!persona){say(urol?'Primero elegí el nombre de esa persona.':'"Solo su información" necesita un nombre. Cambiá antes el rol.');return render()}
   write(()=>db.doc('usuarios/'+mail).update(urol?{rol:v}:{persona:v}));return}
  if(i==='who'){who=e.target.value;render()}if(i==='desde'||i==='hasta'){F[i]=e.target.value;render()}});
+document.addEventListener('keydown',e=>{const id=e.target.dataset?.sel;if(!id||(e.key!=='Enter'&&e.key!==' '))return;e.preventDefault();SEL.has(id)?SEL.delete(id):SEL.add(id);render();$(`[data-sel="${id}"]`)?.focus()});
 document.addEventListener('click',async ev=>{
- const el=ev.target.closest('button,[data-d]');if(!el||(!CFG&&!owner&&el.dataset.act!=='salir'))return;const d=el.dataset,toggle=(s,v)=>s.has(v)?s.delete(v):s.add(v);
- if(d.tab){tab=d.tab;render()}
+ const el=ev.target.closest('button,[data-d],[data-sel]');if(!el||(!CFG&&!owner&&el.dataset.act!=='salir'))return;const d=el.dataset,toggle=(s,v)=>s.has(v)?s.delete(v):s.add(v);
+ if(d.sel){toggle(SEL,d.sel);render()}
+ else if(d.tab){tab=d.tab;render()}
  else if(d.modo){modo=d.modo;render()}
  else if(d.per){toggle(F.ps,d.per);render()}
  else if(d.dw){toggle(F.dw,+d.dw);render()}
@@ -224,6 +232,7 @@ document.addEventListener('click',async ev=>{
  else if(d.p&&d.d){if(!owner)return;const c=get(d.p,d.d);E={p:d.p,d:d.d,t:c?.t??'turno',a:c?.a??'',b:c?.b??'',n:c?.n??''};drawDlg();$('#dlg').showModal()}
  else if(d.act){const a=d.act;
   if(a==='prev'||a==='next'){const k=a==='prev'?-1:1;ref=tab==='todos'&&modo==='semana'?add(ref,7*k):new Date(ref.getFullYear(),ref.getMonth()+k,1);render()}
+  else if(a==='nosel'){SEL.clear();render()}
   else if(a==='hoy'){ref=new Date();render()}
   else if(a==='excel')excel();
   else if(a==='img'||a==='pdf')capture(a);
@@ -275,7 +284,7 @@ document.addEventListener('click',async ev=>{
   $('#cok').onclick=async()=>{const code=$('#cc').value.trim().toUpperCase();if(!code)return claim(u,mail,'Escribí el código.');
    try{await db.doc('usuarios/'+mail).update({uid:u.uid,intento:code})}catch(e){return claim(u,mail,e&&e.code==='unavailable'?'Sin conexión.':'Código incorrecto, o tu correo no está en la lista.')}handle(auth.currentUser||u)}};
  const handle=async u=>{
-  UNS.forEach(f=>f());UNS=[];ready={c:false,m:false};CFG=null;M={};USERS=[];owner=false;EMAIL='';ROL='';PID='';who=null;tab='todos';syncDone=false;
+  UNS.forEach(f=>f());UNS=[];ready={c:false,m:false};CFG=null;M={};USERS=[];owner=false;EMAIL='';ROL='';PID='';who=null;tab='todos';syncDone=false;SEL.clear();
   if(!u)return login();
   const mail=(u.email||'').toLowerCase();let rol=null,persona='';
   const leer=async()=>{try{const s=await db.doc('usuarios/'+mail).get();if(s.exists&&s.data().uid===u.uid){rol=s.data().rol;persona=s.data().persona||''}}catch(e){}};
