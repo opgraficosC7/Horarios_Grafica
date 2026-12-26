@@ -43,6 +43,8 @@ td[data-sel]{cursor:pointer;user-select:none;padding:0 6px}
 .fila.marcada td.n{background:#1f4e8c;color:#fff}
 .atenuada td:not(.n){opacity:.35}.atenuada td.n{color:#a3abb8}
 @media(hover:hover){.fila:hover td:not(.n){outline:2px solid #2563eb}.fila:hover td.n{background:#cfe8ff;color:#173a69}.fila.marcada:hover td.n{background:#1f4e8c;color:#fff}.atenuada:hover td:not(.n){opacity:1}}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}.ctl label{margin:0;display:flex;gap:6px;align-items:center}
+.d.fd{min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.3fr);gap:8px;align-items:center;border-radius:0;border-bottom:1px solid #eee;padding:7px 0;font-size:12px}.fd .tag{border-radius:4px;padding:3px 6px;justify-self:start}
 </style></head><body>
 <div class="top"><h1>Horarios del área</h1><div id="tabs"></div></div>
 <div id="main"><div class="card">Cargando…</div></div>
@@ -57,6 +59,16 @@ const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n),wd=d=>(d.g
 const HORA=/^([01]\d|2[0-3]):[0-5]\d$/;
 let auth,EMAIL='',USERS=[],UNS=[],pendDel=null,db,dl,owner=false,ROL='',PID='',syncDone=false,SEL=new Set(),EP=null,CFG=null,M={},ready={c:false,m:false},busy=false;
 let tab='todos',modo='semana',ref=new Date(),who=null;
+/* Período elegido a mano. El corte de liquidación va del 13 de un mes al 12 del siguiente. */
+const corte=(k=0)=>{const h=new Date(),m=h.getMonth()-(h.getDate()>=13?0:1)+k;return{d:iso(new Date(h.getFullYear(),m,13)),h:iso(new Date(h.getFullYear(),m+1,12))}};
+let PR=corte(),PI={...PR},pmodo='mes';
+const DIA_A_DIA=62;
+function diasPeriodo(){const out=[];for(let d=date(PR.d),fin=date(PR.h);d<=fin&&out.length<732;d=add(d,1))out.push(d);return out}
+const perLabel=()=>`${dm(date(PR.d))}/${PR.d.slice(0,4)} al ${dm(date(PR.h))}/${PR.h.slice(0,4)}`;
+const ctlPeriodo=()=>`<div class="ctl"><label>Desde <input type="date" id="pd" value="${PI.d}"></label><label>Hasta <input type="date" id="ph" value="${PI.h}"></label><button class="p" data-act="ver">Ver</button><button data-corte="0">Corte actual</button><button data-corte="-1">Corte anterior</button></div>`;
+const enPeriodo=()=>(tab==='todos'&&modo==='periodo')||(tab==='persona'&&pmodo==='periodo');
+function verPeriodo(){const{d,h}=PI;if(!d||!h||d<'2000')return say('Completá las dos fechas.');if(h<d)return say('"Hasta" no puede ser anterior a "Desde".');
+ if((date(h)-date(d))/864e5>730)return say('El período no puede superar los dos años.');PR={d,h};render()}
 let F={ps:new Set(),desde:iso(new Date()),hasta:iso(new Date()),dw:new Set([0,1,2,3,4]),t:'turno',a:'09:00',b:'17:00',n:''};
 function say(t){const m=$('#msg');m.textContent=t;m.style.display='block';clearTimeout(say.x);say.x=setTimeout(()=>m.style.display='none',4000)}
 const est=id=>CFG.estados.find(e=>e.id===id)||{nombre:id,corto:'?',color:'gris'};
@@ -79,7 +91,7 @@ const hm=m=>String(Math.round(m/60*100)/100).replace('.',',');
 const extra=h=>(h.m?`<span class="h50">${hm(h.m)} al 50%</span>`:'')+(h.c?`<span class="h100">${hm(h.c)} al 100%</span>`:'');
 const tipH=h=>h.t?[hm(h.t)+' h',h.m?hm(h.m)+' h al 50%':'',h.c?hm(h.c)+' h al 100%':''].filter(Boolean).join(' · '):'';
 const tag=(s,short)=>{const x=CFG.dias[s];if(!x)return'';const t=est(x.t);return`<small class="tag ${color({t:x.t})}" title="${esc(t.nombre+(x.n?': '+x.n:''))}">${esc(short?t.corto:t.nombre)}</small>`};
-const legend=()=>'<div class="leg">'+CFG.estados.map(e=>`<span class="${color({t:e.id})}">${esc((modo==='mes'&&tab==='todos')||(tab==='persona'&&innerWidth<=600)?e.corto+' · ':'')}${esc(e.nombre)}</span>`).join('')+'<span class="gana" style="background:#fff">+C · Compensatorio a favor (turno en sáb, dom o feriado)</span></div>';
+const legend=()=>'<div class="leg">'+CFG.estados.map(e=>`<span class="${color({t:e.id})}">${esc((modo!=='semana'&&tab==='todos')||(tab==='persona'&&innerWidth<=600)?e.corto+' · ':'')}${esc(e.nombre)}</span>`).join('')+'<span class="gana" style="background:#fff">+C · Compensatorio a favor (turno en sáb, dom o feriado)</span></div>';
 
 function render(){
  if(!ready.c||!ready.m)return;
@@ -99,15 +111,29 @@ function render(){
 const nav=label=>`<div><button data-act="prev" aria-label="Anterior">‹</button> <button data-act="hoy">Hoy</button> <button data-act="next" aria-label="Siguiente">›</button> <b style="margin-left:6px">${label}</b></div>`;
 function vTodos(){
  let days,label;
- if(modo==='semana'){const s=add(ref,-wd(ref));days=[...Array(7)].map((_,i)=>add(s,i));label=`Semana del ${dm(s)} al ${dm(days[6])}/${days[6].getFullYear()}`}
+ if(modo==='periodo'){days=diasPeriodo();label=perLabel()}
+ else if(modo==='semana'){const s=add(ref,-wd(ref));days=[...Array(7)].map((_,i)=>add(s,i));label=`Semana del ${dm(s)} al ${dm(days[6])}/${days[6].getFullYear()}`}
  else{const n=new Date(ref.getFullYear(),ref.getMonth()+1,0).getDate();days=[...Array(n)].map((_,i)=>new Date(ref.getFullYear(),ref.getMonth(),i+1));label=MES[ref.getMonth()]+' '+ref.getFullYear()}
- const short=modo==='mes';
- let h='<tr><th>Persona</th>'+days.map(d=>`<th>${short?WD[wd(d)][0]+'<br>'+d.getDate():WD[wd(d)]+' '+dm(d)}${tag(iso(d),short)}</th>`).join('')+'<th class="x">A<br>favor</th><th class="x">Toma-<br>dos</th><th class="x">Saldo*</th><th class="x">Horas<br>norm.</th><th class="x">Al<br>50%</th><th class="x">Al<br>100%</th><th class="x">Total<br>horas</th></tr>';
- h+=CFG.personas.map(p=>`<tr class="fila${SEL.has(p.id)?' marcada':SEL.size?' atenuada':''}"><td class="n" data-sel="${p.id}" role="button" tabindex="0" aria-pressed="${SEL.has(p.id)}" title="Tocá para resaltar o quitar el resaltado">${esc(p.nombre)}</td>`+days.map(d=>{const s=iso(d),e=get(p.id,s),g=gana(p.id,s);return`<td class="${color(e)}${g?' gana':''}" title="${esc([tip(e),tipH(horas(p.id,[s])),g?'Compensatorio a favor':''].filter(Boolean).join(' · '))}" data-p="${p.id}" data-d="${s}">${text(e,short)}${g&&!short?' <b class="plus">+C</b>':''}</td>`}).join('')+(()=>{const r=tot(p.id,days.map(iso)),sd=saldo(p.id);return`<td class="vacio x">${r.f}</td><td class="vacio x">${r.t}</td><td class="vacio x"><b>${sd.s>0?'+':''}${sd.s}</b></td>`+(()=>{const x=horas(p.id,days.map(iso));return[x.n,x.m,x.c,x.t].map(v=>`<td class="vacio x">${hm(v)}</td>`).join('')})()})()+'</tr>').join('');
- return`<div class="card"><div class="bar">${nav(label)}<div>${SEL.size?'<button data-act="nosel">Quitar resaltado</button> ':''}<button data-modo="semana" class="${short?'':'on'}">Semana</button> <button data-modo="mes" class="${short?'on':''}">Mes</button></div></div><div class="scroll"><table class="${short?'mes':''}">${h}</table></div>${legend()}<p style="margin-top:8px;color:#667">A favor y Tomados: del período que se ve. *Saldo: a favor menos tomados, acumulado de todo lo cargado.</p></div>`;
+ const short=modo==='mes'||(modo==='periodo'&&days.length>7);
+ const vis=modo==='periodo'&&days.length>DIA_A_DIA?[]:days;
+ const encab=d=>modo==='periodo'&&short?WD[wd(d)][0]+'<br>'+dm(d):short?WD[wd(d)][0]+'<br>'+d.getDate():WD[wd(d)]+' '+dm(d);
+ let h='<tr><th>Persona</th>'+vis.map(d=>`<th>${encab(d)}${tag(iso(d),short)}</th>`).join('')+'<th class="x">A<br>favor</th><th class="x">Toma-<br>dos</th><th class="x">Saldo*</th><th class="x">Horas<br>norm.</th><th class="x">Al<br>50%</th><th class="x">Al<br>100%</th><th class="x">Total<br>horas</th></tr>';
+ h+=CFG.personas.map(p=>`<tr class="fila${SEL.has(p.id)?' marcada':SEL.size?' atenuada':''}"><td class="n" data-sel="${p.id}" role="button" tabindex="0" aria-pressed="${SEL.has(p.id)}" title="Tocá para resaltar o quitar el resaltado">${esc(p.nombre)}</td>`+vis.map(d=>{const s=iso(d),e=get(p.id,s),g=gana(p.id,s);return`<td class="${color(e)}${g?' gana':''}" title="${esc([tip(e),tipH(horas(p.id,[s])),g?'Compensatorio a favor':''].filter(Boolean).join(' · '))}" data-p="${p.id}" data-d="${s}">${text(e,short)}${g&&!short?' <b class="plus">+C</b>':''}</td>`}).join('')+(()=>{const r=tot(p.id,days.map(iso)),sd=saldo(p.id);return`<td class="vacio x">${r.f}</td><td class="vacio x">${r.t}</td><td class="vacio x"><b>${sd.s>0?'+':''}${sd.s}</b></td>`+(()=>{const x=horas(p.id,days.map(iso));return[x.n,x.m,x.c,x.t].map(v=>`<td class="vacio x">${hm(v)}</td>`).join('')})()})()+'</tr>').join('');
+ return`<div class="card"><div class="bar">${modo==='periodo'?`<b>${label}</b>`:nav(label)}<div>${SEL.size?'<button data-act="nosel">Quitar resaltado</button> ':''}<button data-modo="semana" class="${modo==='semana'?'on':''}">Semana</button> <button data-modo="mes" class="${modo==='mes'?'on':''}">Mes</button> <button data-modo="periodo" class="${modo==='periodo'?'on':''}">Período</button></div></div>${modo==='periodo'?ctlPeriodo()+(vis.length?'':`<p style="margin-bottom:8px;color:#667">Son más de ${DIA_A_DIA} días: se muestran solo los totales.</p>`):''}<div class="scroll"><table class="${short?'mes':''}">${h}</table></div>${legend()}<p style="margin-top:8px;color:#667">A favor y Tomados: del período que se ve. *Saldo: a favor menos tomados, acumulado de todo lo cargado.</p></div>`;
+}
+const quienSel=()=>`${ROL==='propio'?`<strong style="font-size:15px">${esc(CFG.personas[0]?.nombre)}</strong>`:`<select id="who" aria-label="Persona">${CFG.personas.map(p=>`<option value="${p.id}" ${p.id===who?'selected':''}>${esc(p.nombre)}</option>`).join('')}</select>`}`;
+const botonesPersona=()=>`<div><button data-pm="mes" class="${pmodo==='mes'?'on':''}">Mes</button> <button data-pm="periodo" class="${pmodo==='periodo'?'on':''}">Período</button></div>`;
+function vPersonaPeriodo(){
+ const ds=diasPeriodo().map(iso),count={};let feriados=0,favor=0;
+ for(const s of ds){const e=get(who,s);if(gana(who,s))favor++;if(e){count[e.t]=(count[e.t]||0)+1;if(e.t==='turno'&&CFG.dias[s]?.t==='fer')feriados++}}
+ const h=horas(who,ds),caja=l=>l.map(([v,t])=>`<div class="stat"><b>${v||0}</b>${esc(t)}</div>`).join('');
+ const filas=ds.length>DIA_A_DIA?`<p style="color:#667">Son más de ${DIA_A_DIA} días: se muestran solo los totales.</p>`
+  :ds.filter(s=>get(who,s)).map(s=>{const e=get(who,s),x=horas(who,[s]);return`<div class="d fd" data-p="${who}" data-d="${s}"><span>${WD[wd(date(s))]} ${dm(date(s))}${gana(who,s)?' <span class="plus">+C</span>':''}${tag(s)}</span><span class="tag ${color(e)}">${text(e)}</span><span>${x.t?tipH(x):''}</span></div>`}).join('')||'<p style="color:#667">No hay nada cargado en este período.</p>';
+ return`<div class="card"><div class="bar">${quienSel()}<b>${perLabel()}</b>${botonesPersona()}</div>${ctlPeriodo()}<div class="stats">${caja([[hm(h.n),'Horas normales'],[hm(h.m),'Horas al 50%'],[hm(h.c),'Horas al 100%'],[hm(h.t),'Total de horas']])}</div><div class="stats">${caja([[count.turno,'Días con turno'],[feriados,'Feriados trabajados'],[favor,'Compensatorio a favor'],...CFG.estados.filter(x=>x.id!=='turno'&&count[x.id]).map(x=>[count[x.id],x.nombre]),[saldo(who).s,'Saldo acumulado (a favor − tomados)']])}</div>${filas}</div>`;
 }
 function vPersona(){
  if(!CFG.personas.some(p=>p.id===who))who=CFG.personas[0]?.id;
+ if(pmodo==='periodo')return vPersonaPeriodo();
  const y=ref.getFullYear(),m=ref.getMonth(),n=new Date(y,m+1,0).getDate(),count={};let feriados=0,favor=0;
  let g=WD.map(w=>`<div class="h">${w}</div>`).join('')+'<div class="h">Semana</div>'+'<div></div>'.repeat(wd(new Date(y,m,1)));
  for(let i=1;i<=n;i++){const day=new Date(y,m,i),s=iso(day),e=get(who,s),x=horas(who,[s]);if(gana(who,s))favor++;if(e){count[e.t]=(count[e.t]||0)+1;if(e.t==='turno'&&CFG.dias[s]?.t==='fer')feriados++}
@@ -117,7 +143,7 @@ function vPersona(){
  const hs=[[mes.n,'Horas normales'],[mes.m,'Horas al 50%'],[mes.c,'Horas al 100%'],[mes.t,'Total de horas del mes']].map(([v,l])=>`<div class="stat"><b>${hm(v)}</b>${l}</div>`).join('');
  const st=[[count.turno,'Días con turno'],[feriados,'Feriados trabajados'],[favor,'Compensatorio a favor'],...CFG.estados.filter(x=>x.id!=='turno'&&count[x.id]).map(x=>[count[x.id],x.nombre]),[saldo(who).s,'Saldo acumulado (a favor − tomados)']]
   .map(([v,l])=>`<div class="stat"><b>${v||0}</b>${esc(l)}</div>`).join('');
- return`<div class="card"><div class="bar">${ROL==='propio'?`<strong style="font-size:15px">${esc(CFG.personas[0]?.nombre)}</strong>`:`<select id="who" aria-label="Persona">${CFG.personas.map(p=>`<option value="${p.id}" ${p.id===who?'selected':''}>${esc(p.nombre)}</option>`).join('')}</select>`}${nav(MES[m]+' '+y)}</div><div class="stats">${hs}</div><div class="stats">${st}</div><div class="cal sem">${g}</div>${legend()}<p style="margin-top:8px;color:#667">El total de cada semana va de lunes a domingo, aunque incluya días de otro mes. El total del mes suma solo sus días.</p></div>`;
+ return`<div class="card"><div class="bar">${quienSel()}${nav(MES[m]+' '+y)}${botonesPersona()}</div><div class="stats">${hs}</div><div class="stats">${st}</div><div class="cal sem">${g}</div>${legend()}<p style="margin-top:8px;color:#667">El total de cada semana va de lunes a domingo, aunque incluya días de otro mes. El total del mes suma solo sus días.</p></div>`;
 }
 const stateChips=(sel,attr)=>CFG.estados.map(e=>`<button type="button" class="chip ${color({t:e.id})} ${sel===e.id?'sel':''}" ${attr}="${e.id}">${esc(e.nombre)}</button>`).join('')+`<button type="button" class="chip vacio ${sel===''?'sel':''}" ${attr}="">Vaciar</button>`;
 const timeFields=(o,p)=>(sinHoras(o.t)?'':`<label>Horario (formato 09:00${o.t==='turno'?'':', opcional'})</label>Entrada <input class="hora" id="${p}a" value="${esc(o.a)}" placeholder="09:00" maxlength="5" inputmode="numeric" autocomplete="off"> Salida <input class="hora" id="${p}b" value="${esc(o.b)}" placeholder="17:00" maxlength="5" inputmode="numeric" autocomplete="off">`)+`<label>Nota (opcional)</label><input id="${p}n" value="${esc(o.n)}" maxlength="60" style="width:100%">`;
@@ -194,7 +220,7 @@ async function capture(kind){try{
  const tw=(card.querySelector('.scroll table')?.scrollWidth||0)+34,ww=Math.max(innerWidth,tw+40);
  const cv=await html2canvas(card,{scale:2,backgroundColor:'#ffffff',windowWidth:ww,onclone:doc=>{
   const c=doc.querySelector('#main .card');if(tw>34)c.style.width=tw+'px';
-  doc.querySelectorAll('.bar button').forEach(b=>b.remove());
+  doc.querySelectorAll('.bar button,.ctl').forEach(b=>b.remove());
   doc.querySelectorAll('select').forEach(x=>{const b=doc.createElement('b');b.textContent=x.options[x.selectedIndex].text;x.replaceWith(b)});
   doc.querySelectorAll('.scroll').forEach(x=>{x.style.maxHeight='none';x.style.overflow='visible'});
   doc.querySelectorAll('.vacio').forEach(x=>{x.style.setProperty('box-shadow','none','important');x.style.border='1px solid #e3e6eb'});
@@ -209,7 +235,8 @@ async function capture(kind){try{
 async function excel(){try{
  if(!window.XLSX)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=no;document.head.append(s)});
  const all=Object.keys(M).flatMap(m=>Object.values(M[m]).flatMap(o=>Object.keys(o).map(d=>m+'-'+d))).sort();if(!all.length)return say('No hay datos');
- const ds=[];for(let d=date(all[0]);d<=date(all.at(-1));d=add(d,1))ds.push(iso(d));
+ let ds=[];for(let d=date(all[0]);d<=date(all.at(-1));d=add(d,1))ds.push(iso(d));
+ const per=enPeriodo();if(per)ds=diasPeriodo().map(iso);
  const plain=e=>!e?'':e.t==='turno'?e.a+' A '+e.b:tip(e).toUpperCase();
  const rows=[['OPERADORES',...ds.map(s=>WD[wd(date(s))]+' '+dm(date(s))+'/'+s.slice(0,4))],['DÍA ESPECIAL',...ds.map(s=>CFG.dias[s]?est(CFG.dias[s].t).nombre:'')],...CFG.personas.map(p=>[p.nombre,...ds.map(s=>plain(get(p.id,s)))])];
  const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=rows[0].map(()=>({wch:18}));const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Horarios');
@@ -221,10 +248,11 @@ async function excel(){try{
  hoja('Horas por día','Fecha',full);
  hoja('Horas por semana','Semana que empieza',s=>full(iso(add(date(s),-wd(date(s))))));
  hoja('Horas por mes','Mes',s=>MES[+s.slice(5,7)-1]+' '+s.slice(0,4));
- await dl.save({filename:'Horarios del area.xlsx',data:new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})])});
+ await dl.save({filename:per?`Horarios ${PR.d} a ${PR.h}.xlsx`:'Horarios del area.xlsx',data:new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})])});
 }catch(e){say('No se descargó el archivo')}}
 
 document.addEventListener('input',e=>{const t=e.target;if(t.classList.contains('hora')){let d=t.value.replace(/\D/g,'').slice(0,4);const del=(e.inputType||'').startsWith('delete');if(d.length===1&&+d>2&&!del)d='0'+d;t.value=d.length>2?d.slice(0,2)+':'+d.slice(2):(d.length===2&&!del?d+':':d)}const i=t.id,v=t.value;
+ if(i==='pd')PI.d=v;if(i==='ph')PI.h=v;
  if(i==='rn'&&EP)EP.v=v;
  if(i[0]==='f'&&i.length===2)F[i[1]]=v;if(i[0]==='e'&&i.length===2&&E)E[i[1]]=v});
 document.addEventListener('change',async e=>{const i=e.target.id;if(i==='imp'){const f=e.target.files[0];e.target.value='';if(!f)return;try{const D=JSON.parse(await f.text());if(!D.config||!D.meses)throw 0;E={conf:'import',data:D};drawDlg();$('#dlg').showModal()}catch(x){say('El archivo no es un respaldo válido.')}return}const{uper,urol}=e.target.dataset,mail=uper||urol;
@@ -240,6 +268,8 @@ document.addEventListener('click',async ev=>{
  else if(d.delper){E={conf:'per',p:d.delper};drawDlg();$('#dlg').showModal()}
  else if(d.volver){if(await saveCfg(c=>{const p=c.bajas.find(x=>x.id===d.volver);c.bajas=c.bajas.filter(x=>x!==p);c.personas.push(p)})){await write(syncCopias)}}
  else if(d.sel){toggle(SEL,d.sel);render()}
+ else if(d.pm){pmodo=d.pm;render()}
+ else if(d.corte){PR=corte(+d.corte);PI={...PR};render()}
  else if(d.tab){tab=d.tab;render()}
  else if(d.modo){modo=d.modo;render()}
  else if(d.per){toggle(F.ps,d.per);render()}
@@ -257,6 +287,7 @@ document.addEventListener('click',async ev=>{
   else if(a==='ren-no'){EP=null;render()}
   else if(a==='quitar-ok'){if(await quitar(E.p))$('#dlg').close()}
   else if(a==='nosel'){SEL.clear();render()}
+  else if(a==='ver')verPeriodo();
   else if(a==='hoy'){ref=new Date();render()}
   else if(a==='excel')excel();
   else if(a==='img'||a==='pdf')capture(a);
@@ -308,7 +339,7 @@ document.addEventListener('click',async ev=>{
   $('#cok').onclick=async()=>{const code=$('#cc').value.trim().toUpperCase();if(!code)return claim(u,mail,'Escribí el código.');
    try{await db.doc('usuarios/'+mail).update({uid:u.uid,intento:code})}catch(e){return claim(u,mail,e&&e.code==='unavailable'?'Sin conexión.':'Código incorrecto, o tu correo no está en la lista.')}handle(auth.currentUser||u)}};
  const handle=async u=>{
-  UNS.forEach(f=>f());UNS=[];ready={c:false,m:false};CFG=null;M={};USERS=[];owner=false;EMAIL='';ROL='';PID='';who=null;tab='todos';syncDone=false;SEL.clear();EP=null;
+  UNS.forEach(f=>f());UNS=[];ready={c:false,m:false};CFG=null;M={};USERS=[];owner=false;EMAIL='';ROL='';PID='';who=null;tab='todos';syncDone=false;SEL.clear();EP=null;PR=corte();PI={...PR};pmodo='mes';modo='semana';
   if(!u)return login();
   const mail=(u.email||'').toLowerCase();let rol=null,persona='';
   const leer=async()=>{try{const s=await db.doc('usuarios/'+mail).get();if(s.exists&&s.data().uid===u.uid){rol=s.data().rol;persona=s.data().persona||''}}catch(e){}};
