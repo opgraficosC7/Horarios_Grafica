@@ -1,9 +1,12 @@
 <!DOCTYPE html>
-<html lang="es"><head><meta charset="utf-8"><title>Horarios del área</title>
+<html lang="es"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://apis.google.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.google.com/images/; font-src 'self' data:; connect-src 'self' https://*.googleapis.com https://www.google.com/recaptcha/; frame-src 'self' https://*.firebaseapp.com https://*.web.app https://accounts.google.com https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin"><title>Horarios del área</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-app-compat.js" integrity="sha384-AQ3POAMqIhwS81FrUH95ekxqBZHeP5tG2JfEL3+7GuTtfRLWnrRh32UxwzM+//A9" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-app-check-compat.js" integrity="sha384-E3vxFxXu8FhW5kvqdQJ5Yf8ugrV7iCJP8jgnItRH2Rk8Q08cJzJGTi/oMC3FEp3j" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-auth-compat.js" integrity="sha384-TnlRYaR4JYz/lpaGuaiU61PjNberSA4vjLjtF+oRC/IkohkJqnWxw5EmDSOt1vA1" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-firestore-compat.js" integrity="sha384-qn4Jh88HhJA8dplNQyGjOh9OGI4izVhrfj/qIFgaKcdgOE06pXqIKGlsCILZcLAC" crossorigin="anonymous"></script>
 <script src="firebase-config.js"></script>
 <style>
 :root{color-scheme:light}*{box-sizing:border-box;margin:0;padding:0}
@@ -61,7 +64,7 @@ let auth,EMAIL='',USERS=[],UNS=[],pendDel=null,db,dl,owner=false,ROL='',PID='',s
 let tab='todos',modo='semana',ref=new Date(),who=null;
 /* Período elegido a mano. El corte de liquidación va del 13 de un mes al 12 del siguiente. */
 const corte=(k=0)=>{const h=new Date(),m=h.getMonth()-(h.getDate()>=13?0:1)+k;return{d:iso(new Date(h.getFullYear(),m,13)),h:iso(new Date(h.getFullYear(),m+1,12))}};
-let PR=corte(),PI={...PR},pmodo='mes';
+let PR=corte(),PI={...PR},pmodo='mes',pvista='cal';
 const DIA_A_DIA=62;
 function diasPeriodo(){const out=[];for(let d=date(PR.d),fin=date(PR.h);d<=fin&&out.length<732;d=add(d,1))out.push(d);return out}
 const perLabel=()=>`${dm(date(PR.d))}/${PR.d.slice(0,4)} al ${dm(date(PR.h))}/${PR.h.slice(0,4)}`;
@@ -123,13 +126,22 @@ function vTodos(){
 }
 const quienSel=()=>`${ROL==='propio'?`<strong style="font-size:15px">${esc(CFG.personas[0]?.nombre)}</strong>`:`<select id="who" aria-label="Persona">${CFG.personas.map(p=>`<option value="${p.id}" ${p.id===who?'selected':''}>${esc(p.nombre)}</option>`).join('')}</select>`}`;
 const botonesPersona=()=>`<div><button data-pm="mes" class="${pmodo==='mes'?'on':''}">Mes</button> <button data-pm="periodo" class="${pmodo==='periodo'?'on':''}">Período</button></div>`;
+/* Celda de un día del calendario (vista mensual y por período). */
+const celda=(s,num)=>{const e=get(who,s),x=horas(who,[s]),g=gana(who,s);return`<div class="d ${color(e)}${g?' gana':''}" data-p="${who}" data-d="${s}" title="${esc([tip(e),tipH(x)].filter(Boolean).join(' · '))}"><b>${num}${g?' <span class="plus">+C</span>':''}</b><span class="l">${text(e)}${tag(s)}</span><span class="s">${text(e,true)}${tag(s,true)}</span>${x.t?`<span class="hs">${hm(x.t)} h${extra(x)}</span>`:''}</div>`};
+/* Calendario del período: semanas de lunes a domingo; el total de cada una suma solo los días elegidos. */
+function calPeriodo(ds){
+ let g=WD.map(w=>`<div class="h">${w}</div>`).join('')+'<div class="h">Semana</div>'+'<div></div>'.repeat(wd(date(ds[0]))),sem=[];
+ ds.forEach((s,i)=>{const d=date(s);g+=celda(s,i===0||d.getDate()===1?dm(d):d.getDate());sem.push(s);
+  if(wd(d)===6||i===ds.length-1){const w=horas(who,sem);g+='<div></div>'.repeat(6-wd(d))+`<div class="tsem"><b>${hm(w.t)} h</b>${extra(w)}</div>`;sem=[]}});
+ return`<div class="cal sem">${g}</div>${legend()}`;
+}
 function vPersonaPeriodo(){
  const ds=diasPeriodo().map(iso),count={};let feriados=0,favor=0;
  for(const s of ds){const e=get(who,s);if(gana(who,s))favor++;if(e){count[e.t]=(count[e.t]||0)+1;if(e.t==='turno'&&CFG.dias[s]?.t==='fer')feriados++}}
  const h=horas(who,ds),caja=l=>l.map(([v,t])=>`<div class="stat"><b>${v||0}</b>${esc(t)}</div>`).join('');
  const filas=ds.length>DIA_A_DIA?`<p style="color:#667">Son más de ${DIA_A_DIA} días: se muestran solo los totales.</p>`
-  :ds.filter(s=>get(who,s)).map(s=>{const e=get(who,s),x=horas(who,[s]);return`<div class="d fd" data-p="${who}" data-d="${s}"><span>${WD[wd(date(s))]} ${dm(date(s))}${gana(who,s)?' <span class="plus">+C</span>':''}${tag(s)}</span><span class="tag ${color(e)}">${text(e)}</span><span>${x.t?tipH(x):''}</span></div>`}).join('')||'<p style="color:#667">No hay nada cargado en este período.</p>';
- return`<div class="card"><div class="bar">${quienSel()}<b>${perLabel()}</b>${botonesPersona()}</div>${ctlPeriodo()}<div class="stats">${caja([[hm(h.n),'Horas normales'],[hm(h.m),'Horas al 50%'],[hm(h.c),'Horas al 100%'],[hm(h.t),'Total de horas']])}</div><div class="stats">${caja([[count.turno,'Días con turno'],[feriados,'Feriados trabajados'],[favor,'Compensatorio a favor'],...CFG.estados.filter(x=>x.id!=='turno'&&count[x.id]).map(x=>[count[x.id],x.nombre]),[saldo(who).s,'Saldo acumulado (a favor − tomados)']])}</div>${filas}</div>`;
+  :pvista==='cal'?calPeriodo(ds):ds.filter(s=>get(who,s)).map(s=>{const e=get(who,s),x=horas(who,[s]);return`<div class="d fd" data-p="${who}" data-d="${s}"><span>${WD[wd(date(s))]} ${dm(date(s))}${gana(who,s)?' <span class="plus">+C</span>':''}${tag(s)}</span><span class="tag ${color(e)}">${text(e)}</span><span>${x.t?tipH(x):''}</span></div>`}).join('')||'<p style="color:#667">No hay nada cargado en este período.</p>';
+ return`<div class="card"><div class="bar">${quienSel()}<b>${perLabel()}</b>${botonesPersona()}</div>${ctlPeriodo()}<div class="stats">${caja([[hm(h.n),'Horas normales'],[hm(h.m),'Horas al 50%'],[hm(h.c),'Horas al 100%'],[hm(h.t),'Total de horas']])}</div><div class="stats">${caja([[count.turno,'Días con turno'],[feriados,'Feriados trabajados'],[favor,'Compensatorio a favor'],...CFG.estados.filter(x=>x.id!=='turno'&&count[x.id]).map(x=>[count[x.id],x.nombre]),[saldo(who).s,'Saldo acumulado (a favor − tomados)']])}</div>${ds.length>DIA_A_DIA?'':`<div class="ctl"><button data-pv="cal" class="${pvista==='cal'?'on':''}">Calendario</button><button data-pv="lista" class="${pvista==='lista'?'on':''}">Lista</button></div>`}${filas}</div>`;
 }
 function vPersona(){
  if(!CFG.personas.some(p=>p.id===who))who=CFG.personas[0]?.id;
@@ -137,7 +149,7 @@ function vPersona(){
  const y=ref.getFullYear(),m=ref.getMonth(),n=new Date(y,m+1,0).getDate(),count={};let feriados=0,favor=0;
  let g=WD.map(w=>`<div class="h">${w}</div>`).join('')+'<div class="h">Semana</div>'+'<div></div>'.repeat(wd(new Date(y,m,1)));
  for(let i=1;i<=n;i++){const day=new Date(y,m,i),s=iso(day),e=get(who,s),x=horas(who,[s]);if(gana(who,s))favor++;if(e){count[e.t]=(count[e.t]||0)+1;if(e.t==='turno'&&CFG.dias[s]?.t==='fer')feriados++}
-  g+=`<div class="d ${color(e)}${gana(who,s)?' gana':''}" data-p="${who}" data-d="${s}" title="${esc([tip(e),tipH(x)].filter(Boolean).join(' · '))}"><b>${i}${gana(who,s)?' <span class="plus">+C</span>':''}</b><span class="l">${text(e)}${tag(s)}</span><span class="s">${text(e,true)}${tag(s,true)}</span>${x.t?`<span class="hs">${hm(x.t)} h${extra(x)}</span>`:''}</div>`;
+  g+=celda(s,i);
   if(wd(day)===6||i===n){g+='<div></div>'.repeat(6-wd(day));const lun=add(day,-wd(day)),w=horas(who,[0,1,2,3,4,5,6].map(k=>iso(add(lun,k))));g+=`<div class="tsem" title="Semana del ${dm(lun)} al ${dm(add(lun,6))}"><b>${hm(w.t)} h</b>${extra(w)}</div>`}}
  const mes=horas(who,[...Array(n)].map((_,i)=>iso(new Date(y,m,i+1))));
  const hs=[[mes.n,'Horas normales'],[mes.m,'Horas al 50%'],[mes.c,'Horas al 100%'],[mes.t,'Total de horas del mes']].map(([v,l])=>`<div class="stat"><b>${hm(v)}</b>${l}</div>`).join('');
@@ -212,11 +224,12 @@ function drawDlg(){
  if(E.conf){const bulk=E.conf==='bulk',n=F.ps.size*dates().length,pp=CFG.personas.find(x=>x.id===E.p);
   $('#dlg').innerHTML=`<h2>¿Confirmás que querés borrar?</h2><p style="margin:12px 0">${bulk?`Se van a vaciar <b>${n}</b> ${n===1?'carga':'cargas'} (se pierden los horarios o estados que tengan).`:`Se borra lo cargado para <b>${esc(pp.nombre)}</b> el <b>${dm(date(E.d))}/${E.d.slice(0,4)}</b>.`} Esta acción no se puede deshacer.</p><div style="text-align:right"><button data-act="${bulk?'cerrar':'volver'}">Cancelar</button> <button class="p" style="background:#b42318;border-color:#b42318" data-act="${bulk?'vaciar-ok':'borrar-ok'}">Sí, borrar</button></div>`;return}
  const p=CFG.personas.find(x=>x.id===E.p);$('#dlg').innerHTML=`<h2>${esc(p.nombre)} · ${WD[wd(date(E.d))]} ${dm(date(E.d))}</h2>${stateChips(E.t,'data-est')}${E.t?timeFields(E,'e'):''}<div style="display:flex;justify-content:space-between;margin-top:16px"><span>${get(E.p,E.d)?'<button data-act="borrar" style="color:#b42318;border-color:#b42318">Borrar</button>':''}</span><span><button data-act="cerrar">Cancelar</button> <button class="p" data-act="ok">Guardar</button></span></div>`}
-const lib=(src,g)=>window[g]?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.append(s)});
+const lib=([src,integrity],g)=>window[g]?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');Object.assign(s,{src,integrity,crossOrigin:'anonymous'});s.onload=ok;s.onerror=()=>{s.remove();no()};document.head.append(s)});
+const LIB={canvas:['https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js','sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H'],pdf:['https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js','sha384-qovJwSBbRDPP5cEjCp8S0UP66wrvnjaa60XMOGzTNanrThcrGfXfnZkvgY8N1KT3'],xlsx:['https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js','sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw']};
 async function capture(kind){try{
  const card=$('#main .card');if(!card)return;say('Generando…');
- await lib('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js','html2canvas');
- if(kind==='pdf')await lib('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js','jspdf');
+ await lib(LIB.canvas,'html2canvas');
+ if(kind==='pdf')await lib(LIB.pdf,'jspdf');
  const tw=(card.querySelector('.scroll table')?.scrollWidth||0)+34,ww=Math.max(innerWidth,tw+40);
  const cv=await html2canvas(card,{scale:2,backgroundColor:'#ffffff',windowWidth:ww,onclone:doc=>{
   const c=doc.querySelector('#main .card');if(tw>34)c.style.width=tw+'px';
@@ -233,7 +246,7 @@ async function capture(kind){try{
  else await dl.save({filename:name+'.png',data:await new Promise(ok=>cv.toBlob(ok,'image/png'))});
 }catch(e){say('No se pudo generar el archivo')}}
 async function excel(){try{
- if(!window.XLSX)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=no;document.head.append(s)});
+ await lib(LIB.xlsx,'XLSX');
  const all=Object.keys(M).flatMap(m=>Object.values(M[m]).flatMap(o=>Object.keys(o).map(d=>m+'-'+d))).sort();if(!all.length)return say('No hay datos');
  let ds=[];for(let d=date(all[0]);d<=date(all.at(-1));d=add(d,1))ds.push(iso(d));
  const per=enPeriodo();if(per)ds=diasPeriodo().map(iso);
@@ -269,6 +282,7 @@ document.addEventListener('click',async ev=>{
  else if(d.volver){if(await saveCfg(c=>{const p=c.bajas.find(x=>x.id===d.volver);c.bajas=c.bajas.filter(x=>x!==p);c.personas.push(p)})){await write(syncCopias)}}
  else if(d.sel){toggle(SEL,d.sel);render()}
  else if(d.pm){pmodo=d.pm;render()}
+ else if(d.pv){pvista=d.pv;render()}
  else if(d.corte){PR=corte(+d.corte);PI={...PR};render()}
  else if(d.tab){tab=d.tab;render()}
  else if(d.modo){modo=d.modo;render()}
@@ -316,6 +330,8 @@ document.addEventListener('click',async ev=>{
  const cfg=window.FIREBASE_CONFIG;
  if(!cfg||!cfg.apiKey||cfg.apiKey.startsWith('PEGAR'))return show('<h2>Falta configurar Firebase</h2><p>Completá el archivo firebase-config.js (mirá el README).</p>');
  try{firebase.initializeApp(cfg)}catch(e){return show('No se pudo iniciar Firebase.')}
+ /* App Check: se activa solo si firebase-config.js define window.APPCHECK_KEY (clave de sitio de reCAPTCHA Enterprise). */
+ if(window.APPCHECK_KEY)try{firebase.appCheck().activate(new firebase.appCheck.ReCaptchaEnterpriseProvider(window.APPCHECK_KEY),true)}catch(e){console.warn('App Check no se activó',e)}
  auth=firebase.auth();db=firebase.firestore();
  dl={save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}};
  const ERR={'auth/invalid-credential':'Correo o contraseña incorrectos.','auth/wrong-password':'Correo o contraseña incorrectos.','auth/user-not-found':'Correo o contraseña incorrectos.','auth/email-already-in-use':'Ese correo ya tiene una cuenta. Usá "Ingresar" o "Olvidé mi contraseña".','auth/weak-password':'La contraseña debe tener al menos 6 caracteres.','auth/invalid-email':'El correo no es válido.','auth/missing-password':'Escribí la contraseña.','auth/too-many-requests':'Demasiados intentos. Esperá unos minutos.','auth/network-request-failed':'Sin conexión a internet.','auth/popup-closed-by-user':'','auth/cancelled-popup-request':''};

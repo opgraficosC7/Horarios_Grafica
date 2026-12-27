@@ -34,6 +34,15 @@ En este orden:
 3. En GitHub, reemplazá `index.html` (y si querés, `firestore.rules` y `README.md`). No cambies `firebase-config.js`.
 4. Entrá como administrador: la app prepara sola las copias de cada persona. Recién después invitá a quienes vean solo su información.
 
+## App Check (opcional, recomendado)
+Hace que la base acepte solo pedidos de tu página.
+1. En Google Cloud (mismo proyecto), buscá **reCAPTCHA** (puede figurar como *Fraud Defense*) y creá una clave de sitio web por puntaje para `TU-USUARIO.github.io`.
+2. Firebase → **App Check** → registrá la app web con **reCAPTCHA Enterprise** y esa clave.
+3. En `firebase-config.js` agregá una línea: `window.APPCHECK_KEY = 'TU_CLAVE_DE_SITIO';`
+4. Usá la app unos días y mirá en App Check que los pedidos figuren como verificados. **Recién entonces** activá "Aplicar" (*Enforce*) en Firestore.
+
+reCAPTCHA Enterprise es gratis hasta 10.000 evaluaciones por mes.
+
 ## Notas
 - El repositorio puede ser público: los datos no están en el código sino en Firestore, protegidos por las reglas. La configuración de `firebase-config.js` es pública por diseño.
 - Hacé un **Exportar respaldo** de vez en cuando.

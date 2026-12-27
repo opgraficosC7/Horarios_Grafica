@@ -33,7 +33,8 @@ service cloud.firestore {
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'intento'])
         && (request.auth.token.email_verified == true
-            || request.resource.data.get('intento', '') == resource.data.get('codigo', null));
+            || ('codigo' in resource.data
+                && request.resource.data.get('intento', '') == resource.data.codigo));
       allow create, update, delete: if admin();
     }
     // config/publico (estados y días especiales, sin nombres) lo lee cualquier habilitado.
