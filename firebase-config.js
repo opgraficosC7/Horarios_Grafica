@@ -8,3 +8,4 @@ window.FIREBASE_CONFIG = {
   appId: "1:1009057334352:web:44bed800008711ba4efd55",
   measurementId: "G-MTKVPC5GRG"
 };
+window.APPCHECK_KEY = "6LcqJFIuAAAAAAX02iCZmPpFxKnj03i0S8DsPs2V";
